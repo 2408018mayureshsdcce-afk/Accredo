@@ -1,0 +1,36 @@
+{
+  "name": "accredo-backend",
+  "version": "1.0.0",
+  "description": "ACCREDO - Institutional Quality and Evidence Tracking System Backend API",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node src/server.js",
+    "seed": "node src/seeders/seed.js",
+    "seed:workflow": "node src/seeders/runWorkflowSeed.js",
+    "reset-admin": "RESET_ADMIN_PASSWORD=true node src/server.js",
+    "test:e2e": "node tests/e2e.js",
+    "test:api": "node tests/verify-api.js"
+  },
+  "keywords": [
+    "naac",
+    "quality",
+    "accreditation",
+    "ecredo",
+    "institution"
+  ],
+  "author": "eCredo Team",
+  "license": "ISC",
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "morgan": "^1.10.0",
+    "pg": "^8.13.1",
+    "pg-hstore": "^2.3.4",
+    "sequelize": "^6.37.5",
+    "sqlite3": "^5.1.7"
+  }
+}

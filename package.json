@@ -1,0 +1,26 @@
+{
+  "name": "accredo-system",
+  "version": "1.0.0",
+  "description": "ACCREDO: Institutional Quality and Evidence Tracking System (Admin, Faculty, HOD, IQAC Sub-Incharge, IQAC Coordinator)",
+  "private": true,
+  "scripts": {
+    "install:backend": "cd backend && npm install",
+    "install:frontend": "cd frontend && npm install",
+    "install:all": "npm run install:backend && npm run install:frontend",
+    "seed": "cd backend && npm run seed",
+    "backend": "cd backend && npm start",
+    "frontend": "cd frontend && npm run dev",
+    "build:frontend": "cd frontend && npm run build",
+    "test:api": "node backend/tests/verify-api.js",
+    "test:e2e": "node backend/tests/e2e.js"
+  },
+  "keywords": [
+    "naac",
+    "accreditation",
+    "quality-assurance",
+    "iqac",
+    "higher-education"
+  ],
+  "author": "ACCREDO Team",
+  "license": "ISC"
+}
