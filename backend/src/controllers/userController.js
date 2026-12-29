@@ -1,6 +1,6 @@
-const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
 const { User, Department, Role, ResponsibilityAssignment, ActivityLog } = require('../models');
+const { hashPassword } = require('../services/passwordService');
 
 // Helper to generate a secure random temporary password
 const generateTempPassword = () => {
@@ -20,9 +20,9 @@ const getUsers = async (req, res, next) => {
 
     if (search) {
       where[Op.or] = [
-        { fullName: { [Op.like]: `%${search}%` } },
-        { email: { [Op.like]: `%${search}%` } },
-        { contactNumber: { [Op.like]: `%${search}%` } }
+        { fullName: { [Op.iLike]: `%${search}%` } },
+        { email: { [Op.iLike]: `%${search}%` } },
+        { contactNumber: { [Op.iLike]: `%${search}%` } }
       ];
     }
 
@@ -114,8 +114,7 @@ const createUser = async (req, res, next) => {
       mustChangePassword = true;
     }
 
-    const salt = await bcrypt.genSalt(10);
-    const hashedPassword = await bcrypt.hash(initialPassword, salt);
+    const hashedPassword = await hashPassword(initialPassword);
 
     const newUser = await User.create({
       fullName: fullName.trim(),
@@ -301,8 +300,7 @@ const adminResetPassword = async (req, res, next) => {
       ? newPassword.trim()
       : generateTempPassword();
 
-    const salt = await bcrypt.genSalt(10);
-    user.password = await bcrypt.hash(tempPassword, salt);
+    user.password = await hashPassword(tempPassword);
     user.mustChangePassword = true;
     await user.save();
 

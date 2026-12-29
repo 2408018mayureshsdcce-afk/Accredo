@@ -45,8 +45,8 @@ const getAssignments = async (req, res, next) => {
 
     if (search) {
       where[Op.or] = [
-        { activityTitle: { [Op.like]: `%${search}%` } },
-        { instructions: { [Op.like]: `%${search}%` } }
+        { activityTitle: { [Op.iLike]: `%${search}%` } },
+        { instructions: { [Op.iLike]: `%${search}%` } }
       ];
     }
 

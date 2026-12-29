@@ -1,1 +1,7 @@
 node_modules/
+.env
+backend/backups/
+backend/.cloudinary_mock/
+backend/database.sqlite
+frontend/dist/
+*.log

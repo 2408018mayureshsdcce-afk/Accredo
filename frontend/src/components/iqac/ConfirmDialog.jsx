@@ -15,16 +15,16 @@ const ConfirmDialog = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-brand-border w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95 duration-150 p-6 space-y-4">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-[2px] flex items-center justify-center p-4">
+      <div className="bg-white rounded-xl shadow-2xl border border-brand-border w-full max-w-md overflow-hidden p-6 space-y-4">
         <div className="flex items-start space-x-3">
           <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
-            confirmVariant === 'danger' ? 'bg-rose-50 text-rose-600' : 'bg-brand-cyanLight text-brand-cyan'
+            confirmVariant === 'danger' ? 'bg-rose-50 text-rose-700' : 'bg-brand-cyanLight text-brand-cyan'
           }`}>
-            {confirmVariant === 'danger' ? <AlertCircle className="w-5 h-5" /> : <HelpCircle className="w-5 h-5" />}
+            {confirmVariant === 'danger' ? <AlertCircle className="w-5 h-5" aria-hidden="true" /> : <HelpCircle className="w-5 h-5" aria-hidden="true" />}
           </div>
           <div className="flex-1">
-            <h3 className="text-sm font-bold text-slate-800">{title}</h3>
+            <h3 className="font-serif text-base font-bold text-slate-900">{title}</h3>
             <p className="text-xs text-brand-muted mt-1 leading-relaxed">{message}</p>
           </div>
         </div>

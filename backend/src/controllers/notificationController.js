@@ -37,31 +37,35 @@ const markAllRead = async (req, res, next) => {
   }
 };
 
-// Small payload polled by the sidebar to show count pills.
+// Small payload polled by the sidebar to show count pills — all role counts run in parallel.
 const summary = async (req, res, next) => {
   try {
     const role = (req.user.role?.name || '').toLowerCase();
-    const out = { unread: await Notification.count({ where: { userId: req.user.id, isRead: false } }) };
+    const tasks = {
+      unread: Notification.count({ where: { userId: req.user.id, isRead: false } })
+    };
+
     if (role === ROLE_NAMES.HOD.toLowerCase() && req.user.departmentId) {
-      out.pendingReviews = await Activity.count({ where: { departmentId: req.user.departmentId, stage: STAGES.HOD } });
-    }
-    if (role === ROLE_NAMES.FACULTY.toLowerCase()) {
-      out.returned = await Activity.count({ where: { facultyId: req.user.id, status: ACTIVITY_STATUSES.RETURNED } });
-    }
-    if (role === ROLE_NAMES.FACULTY.toLowerCase()) {
-      out.kmiCorrections = await KmiSubmission.count({ where: { facultyInchargeId: req.user.id, status: KMI_STATUSES.NEEDS_CORRECTION } });
-    }
-    if (role === ROLE_NAMES.IQAC_SUB.toLowerCase()) {
-      out.pendingActivities = await Activity.count({ where: { stage: STAGES.IQAC_SUB } });
-      out.pendingKmis = await KmiSubmission.count({ where: { status: KMI_STATUSES.RECEIVED } });
-      out.returnedReports = await MetricReport.count({ where: { status: METRIC_REPORT_STATUSES.RETURNED } });
-    }
-    if (role === ROLE_NAMES.IQAC_COORDINATOR.toLowerCase()) {
-      out.pendingActivities = await Activity.count({ where: { stage: STAGES.IQAC_COORD } });
-      out.pendingReports = await MetricReport.count({
+      tasks.pendingReviews = Activity.count({ where: { departmentId: req.user.departmentId, stage: STAGES.HOD } });
+    } else if (role === ROLE_NAMES.FACULTY.toLowerCase()) {
+      tasks.returned = Activity.count({ where: { facultyId: req.user.id, status: ACTIVITY_STATUSES.RETURNED } });
+      tasks.kmiCorrections = KmiSubmission.count({ where: { facultyInchargeId: req.user.id, status: KMI_STATUSES.NEEDS_CORRECTION } });
+    } else if (role === ROLE_NAMES.IQAC_SUB.toLowerCase()) {
+      tasks.pendingActivities = Activity.count({ where: { stage: STAGES.IQAC_SUB } });
+      tasks.pendingKmis = KmiSubmission.count({ where: { status: KMI_STATUSES.RECEIVED } });
+      tasks.returnedReports = MetricReport.count({ where: { status: METRIC_REPORT_STATUSES.RETURNED } });
+    } else if (role === ROLE_NAMES.IQAC_COORDINATOR.toLowerCase()) {
+      tasks.pendingActivities = Activity.count({ where: { stage: STAGES.IQAC_COORD } });
+      tasks.pendingReports = MetricReport.count({
         where: { status: [METRIC_REPORT_STATUSES.SUBMITTED_TO_COORDINATOR, METRIC_REPORT_STATUSES.UNDER_EVALUATION] }
       });
     }
+
+    const keys = Object.keys(tasks);
+    const values = await Promise.all(keys.map((k) => tasks[k]));
+    const out = {};
+    keys.forEach((k, idx) => { out[k] = values[idx]; });
+
     return res.json({ success: true, ...out });
   } catch (error) {
     next(error);

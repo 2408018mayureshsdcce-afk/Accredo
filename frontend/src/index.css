@@ -3,24 +3,51 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
   body {
-    background-color: #F5F8FC;
-    color: #1E293B;
+    background-color: #F6F7FA;
+    color: #0F172A;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  /* Accessible keyboard focus styling */
+  :focus-visible {
+    outline: 2px solid #1B365D;
+    outline-offset: 2px;
+  }
+
+  /* Consistent tabular alignment for institutional metrics & dates */
+  table,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-/* Custom scrollbar */
+@layer components {
+  .academic-card {
+    @apply bg-white rounded-xl border border-brand-border shadow-academic;
+  }
+
+  .academic-table-head {
+    @apply bg-slate-50 border-b border-brand-border text-left text-[11px] font-semibold text-slate-600 uppercase tracking-wider;
+  }
+}
+
+/* Refined scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: #F1F5F9;
+  background: #F1F4F9;
 }
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
-  border-radius: 3px;
+  background: #C4CEDD;
+  border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #94A3B8;

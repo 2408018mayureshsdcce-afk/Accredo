@@ -2,17 +2,22 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Upload, X, FileText, Eye, AlertTriangle, Send } from 'lucide-react';
 import { kmiApi } from '../../services/kmiApi';
-import { apiError, fileToBase64, formatBytes } from '../../services/activityApi';
+import { apiError, prepareSignedFileUpload, formatBytes } from '../../services/activityApi';
 import { Alert, Spinner, TextField, TextAreaField, SelectField, PrimaryButton, SecondaryButton } from '../../components/activity/formFields';
 import { SectionCard } from '../../components/activity/ActivityView';
 import Badge from '../../components/common/Badge';
 import StatusTimeline from '../../components/iqac/StatusTimeline';
 import DocumentViewerModal from '../../components/common/DocumentViewerModal';
 
-const MAX_BYTES = 8 * 1024 * 1024;
-const ALLOWED = ['application/pdf', 'image/jpeg', 'image/png', 'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.ms-excel',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'];
+const MAX_BYTES = 10 * 1024 * 1024;
+const ALLOWED = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+];
 
 /** Create (id = "new"), view, or — when the Sub-Incharge asked for corrections — fix and resubmit a KMI submission. */
 const KmiDetail = () => {
@@ -67,8 +72,8 @@ const KmiDetail = () => {
     const next = [];
     let problem = '';
     for (const f of Array.from(list)) {
-      if (!ALLOWED.includes(f.type)) problem = `“${f.name}” is not an accepted type. Use PDF, Word, Excel or JPG/PNG.`;
-      else if (f.size > MAX_BYTES) problem = `“${f.name}” is larger than 8 MB.`;
+      if (!ALLOWED.includes(f.type)) problem = `“${f.name}” is not an accepted type. Use PDF, DOCX, XLSX or JPG/PNG/WEBP.`;
+      else if (f.size > MAX_BYTES) problem = `“${f.name}” is larger than 10 MB.`;
       else next.push(f);
     }
     setErrors((x) => ({ ...x, files: problem || undefined }));
@@ -93,7 +98,19 @@ const KmiDetail = () => {
     setBusy(true);
     setMsg('');
     try {
-      const encoded = await Promise.all(files.map(async (f) => ({ fileName: f.name, mimeType: f.type, data: await fileToBase64(f) })));
+      const encoded = await Promise.all(
+        files.map((f) =>
+          prepareSignedFileUpload({
+            file: f,
+            mimeType: f.type,
+            signPayload: {
+              targetType: 'kmi',
+              metricId: form.metricId || undefined,
+              kmiSubmissionId: isNew ? undefined : id
+            }
+          })
+        )
+      );
       const body = { ...form, quantitativeValue: form.quantitativeValue === '' ? null : Number(form.quantitativeValue), files: encoded };
       if (isNew) {
         const res = await kmiApi.create(body);
@@ -149,7 +166,7 @@ const KmiDetail = () => {
         </div>
       </SectionCard>
 
-      <SectionCard title="Evidence" subtitle="PDF, Word, Excel or JPG/PNG · up to 8 MB per file · at least one file is required">
+      <SectionCard title="Evidence" subtitle="PDF, DOCX, XLSX or JPG/PNG/WEBP · up to 10 MB per file · at least one file is required">
         {!isNew && (
           <ul className="space-y-2 mb-3">
             {sub.evidenceFiles.map((f) => {
@@ -178,7 +195,7 @@ const KmiDetail = () => {
                 ))}
               </ul>
             )}
-            <input ref={fileInput} type="file" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" onChange={(e) => addFiles(e.target.files)} />
+            <input ref={fileInput} type="file" multiple hidden accept=".pdf,.docx,.xlsx,.jpg,.jpeg,.png,.webp" onChange={(e) => addFiles(e.target.files)} />
             <SecondaryButton onClick={() => fileInput.current?.click()}><Upload className="w-4 h-4" /> Add files</SecondaryButton>
             {errors.files && <p className="mt-2 text-[11px] text-rose-600" role="alert">{errors.files}</p>}
           </>

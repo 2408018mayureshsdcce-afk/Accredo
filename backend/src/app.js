@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const morgan = require('morgan');
+const compression = require('compression');
 const errorHandler = require('./middleware/errorHandler');
 
 const authRoutes = require('./routes/authRoutes');
@@ -17,21 +18,24 @@ const notificationRoutes = require('./routes/notificationRoutes');
 const kmiRoutes = require('./routes/kmiRoutes');
 const subInchargeRoutes = require('./routes/subInchargeRoutes');
 const iqacRoutes = require('./routes/iqacRoutes');
+const fileRoutes = require('./routes/fileRoutes');
 
 const app = express();
 
 // Middlewares
+app.use(compression());
 app.use(cors({
-  origin: '*',
+  origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : '*',
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
-app.use(morgan('dev'));
-// Document uploads arrive as base64 JSON, so that one path gets a larger body limit.
-// The default parser below skips bodies that were already parsed here.
-app.use('/api/activities/:id/documents', express.json({ limit: '14mb' }));
-// KMI submissions carry base64 evidence files (combined raw size is capped at 30 MB in the service).
-app.use('/api/kmi', express.json({ limit: '42mb' }));
+if (process.env.NODE_ENV !== 'test') {
+  app.use(morgan('dev'));
+}
+// Document uploads may arrive via direct Cloudinary signed metadata OR base64 JSON (10 MB raw ≈ 14 MB base64).
+app.use('/api/activities/:id/documents', express.json({ limit: '16mb' }));
+// KMI submissions may carry Cloudinary signed metadata OR base64 evidence files.
+app.use('/api/kmi', express.json({ limit: '56mb' }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -59,6 +63,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/kmi', kmiRoutes);
 app.use('/api/subincharge', subInchargeRoutes);
 app.use('/api/iqac', iqacRoutes);
+app.use('/api/files', fileRoutes);
 
 // 404 handler
 app.use('*', (req, res) => {

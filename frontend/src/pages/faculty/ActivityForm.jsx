@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
 import { Check, Save, ArrowLeft, ArrowRight, Send, UploadCloud, Trash2, FileText, Image as ImageIcon, Undo2 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { apiError, fileToBase64, formatBytes } from '../../services/activityApi';
+import { apiError, prepareSignedFileUpload, formatBytes } from '../../services/activityApi';
 import { TextField, TextAreaField, SelectField, Alert, PrimaryButton, SecondaryButton, Spinner } from '../../components/activity/formFields';
 import { CompletenessChecklist, SectionCard } from '../../components/activity/ActivityView';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
@@ -20,10 +20,14 @@ const EMPTY = {
   externalParticipants: '', studentCoordinators: '', feedbackCollected: false
 };
 
-const ACCEPT = { pdf: ['.pdf'], image: ['.jpg', '.jpeg', '.png'], doc: ['.doc', '.docx'], sheet: ['.xls', '.xlsx'] };
+const ACCEPT = { pdf: ['.pdf'], image: ['.jpg', '.jpeg', '.png', '.webp'], doc: ['.docx'], sheet: ['.xlsx'] };
 const EXT_MIME = {
-  pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', doc: 'application/msword',
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel',
+  pdf: 'application/pdf',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 };
 const mimeOf = (f) => f.type || EXT_MIME[f.name.split('.').pop().toLowerCase()] || '';
@@ -73,7 +77,12 @@ const DocSlot = ({ def, files, activityId, locked, onChanged, maxBytes }) => {
     for (const file of Array.from(list).slice(0, def.multiple ? (def.max || 10) - files.length : 1)) {
       if (file.size > maxBytes) { setErr(`${file.name} is larger than ${Math.round(maxBytes / 1048576)} MB.`); continue; }
       try {
-        await api.post(`/activities/${activityId}/documents`, { docType: def.key, fileName: file.name, mimeType: mimeOf(file), data: await fileToBase64(file) });
+        const prepared = await prepareSignedFileUpload({
+          file,
+          mimeType: mimeOf(file),
+          signPayload: { targetType: 'activity', activityId, docType: def.key }
+        });
+        await api.post(`/activities/${activityId}/documents`, { docType: def.key, ...prepared });
       } catch (e) { setErr(apiError(e, 'Upload failed.')); }
     }
     setBusy(false);

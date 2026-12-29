@@ -1,6 +1,42 @@
-const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { User, Role, Department, Permission, ActivityLog } = require('../models');
+const { User, Role, Department, ActivityLog } = require('../models');
+const { hashPassword, verifyPassword } = require('../services/passwordService');
+const { getPermissionsForRole } = require('../services/rolePermissionCache');
+
+const getJwtSecret = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret && process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET environment variable must be set in production.');
+  }
+  return secret || 'accredo_dev_only_jwt_secret_change_in_production';
+};
+
+const formatUserPayload = (user, permissions = []) => ({
+  id: user.id,
+  fullName: user.fullName,
+  email: user.email,
+  contactNumber: user.contactNumber,
+  isActive: user.isActive,
+  mustChangePassword: user.mustChangePassword,
+  departmentId: user.departmentId,
+  roleId: user.roleId,
+  role: user.role
+    ? {
+        id: user.role.id,
+        name: user.role.name,
+        description: user.role.description,
+        isSystem: user.role.isSystem,
+        permissions
+      }
+    : null,
+  department: user.department
+    ? {
+        id: user.department.id,
+        name: user.department.name,
+        code: user.department.code
+      }
+    : null
+});
 
 const login = async (req, res, next) => {
   try {
@@ -13,18 +49,18 @@ const login = async (req, res, next) => {
       });
     }
 
+    const normalizedEmail = email.trim().toLowerCase();
+
+    // Fast indexed lookup (avoids the heavy 4-table M:N permissions JOIN on login)
     const user = await User.findOne({
-      where: { email: email.trim().toLowerCase() },
+      where: { email: normalizedEmail },
+      attributes: [
+        'id', 'fullName', 'email', 'contactNumber', 'password',
+        'isActive', 'mustChangePassword', 'departmentId', 'roleId'
+      ],
       include: [
-        {
-          model: Role,
-          as: 'role',
-          include: [{ model: Permission, as: 'permissions', through: { attributes: [] } }]
-        },
-        {
-          model: Department,
-          as: 'department'
-        }
+        { model: Role, as: 'role', attributes: ['id', 'name', 'description', 'isSystem'] },
+        { model: Department, as: 'department', attributes: ['id', 'name', 'code'] }
       ]
     });
 
@@ -42,69 +78,61 @@ const login = async (req, res, next) => {
       });
     }
 
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
+    const { valid, needsRehash } = await verifyPassword(password, user.password);
+    if (!valid) {
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password.'
       });
     }
 
-    // Generate JWT
-    const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role?.name },
-      process.env.JWT_SECRET || 'accredo_super_secret_jwt_key_2026_institutional_quality',
-      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
-    );
+    const [token, permissions] = await Promise.all([
+      Promise.resolve(
+        jwt.sign(
+          { id: user.id, email: user.email, role: user.role?.name },
+          getJwtSecret(),
+          { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+        )
+      ),
+      getPermissionsForRole(user.roleId)
+    ]);
 
-    // Record login activity
-    await ActivityLog.create({
-      userId: user.id,
-      action: 'User Login',
-      module: 'Authentication',
-      details: `${user.fullName} (${user.email}) logged in successfully.`,
-      ipAddress: req.ip || req.connection.remoteAddress
+    const ipAddress = req.ip || req.connection?.remoteAddress || null;
+
+    // Non-blocking audit log & transparent legacy bcrypt -> scrypt upgrade (does not delay login response)
+    setImmediate(() => {
+      ActivityLog.create({
+        userId: user.id,
+        action: 'User Login',
+        module: 'Authentication',
+        details: `${user.fullName} (${user.email}) logged in successfully.`,
+        ipAddress
+      }).catch((err) => console.error('[audit] Login log failed:', err.message));
+
+      if (needsRehash) {
+        hashPassword(password)
+          .then((newHash) => User.update({ password: newHash }, { where: { id: user.id } }))
+          .catch((err) => console.error('[auth] Background password upgrade failed:', err.message));
+      }
     });
 
     return res.json({
       success: true,
       message: 'Login successful.',
       token,
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        email: user.email,
-        contactNumber: user.contactNumber,
-        mustChangePassword: user.mustChangePassword,
-        role: user.role,
-        department: user.department
-      }
+      user: formatUserPayload(user, permissions)
     });
   } catch (error) {
     next(error);
   }
 };
 
+// Reuses the authenticated user already loaded by authMiddleware (eliminates duplicate DB round-trip).
 const getMe = async (req, res, next) => {
   try {
-    const user = await User.findByPk(req.user.id, {
-      attributes: { exclude: ['password'] },
-      include: [
-        {
-          model: Role,
-          as: 'role',
-          include: [{ model: Permission, as: 'permissions', through: { attributes: [] } }]
-        },
-        {
-          model: Department,
-          as: 'department'
-        }
-      ]
-    });
-
     return res.json({
       success: true,
-      user
+      user: req.userProfile || req.user
     });
   } catch (error) {
     next(error);
@@ -123,25 +151,24 @@ const changePassword = async (req, res, next) => {
     }
 
     const user = await User.findByPk(req.user.id);
-    const isMatch = await bcrypt.compare(currentPassword, user.password);
-    if (!isMatch) {
+    const { valid } = await verifyPassword(currentPassword, user.password);
+    if (!valid) {
       return res.status(400).json({
         success: false,
         message: 'Incorrect current password.'
       });
     }
 
-    const salt = await bcrypt.genSalt(10);
-    user.password = await bcrypt.hash(newPassword, salt);
+    user.password = await hashPassword(newPassword);
     user.mustChangePassword = false;
     await user.save();
 
-    await ActivityLog.create({
+    ActivityLog.create({
       userId: user.id,
       action: 'Password Changed',
       module: 'Authentication',
-      details: `User changed account password.`
-    });
+      details: 'User changed account password.'
+    }).catch((err) => console.error('[audit] Password change log failed:', err.message));
 
     return res.json({
       success: true,
@@ -155,5 +182,7 @@ const changePassword = async (req, res, next) => {
 module.exports = {
   login,
   getMe,
-  changePassword
+  changePassword,
+  getJwtSecret,
+  formatUserPayload
 };

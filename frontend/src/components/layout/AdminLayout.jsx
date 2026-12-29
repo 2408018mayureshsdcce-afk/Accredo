@@ -1,14 +1,15 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Outlet, Navigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
 import Modal from '../common/Modal';
 import { useAuth } from '../../context/AuthContext';
-import { ShieldAlert, CheckCircle2 } from 'lucide-react';
+import { ShieldAlert, CheckCircle2, AlertCircle } from 'lucide-react';
 
 const AdminLayout = () => {
   const { isAuthenticated, isLoading, user, changePassword } = useAuth();
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Password Modal
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
@@ -19,12 +20,16 @@ const AdminLayout = () => {
   const [passwordSuccess, setPasswordSuccess] = useState('');
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
 
+  const curPwdId = useId();
+  const newPwdId = useId();
+  const confPwdId = useId();
+
   if (isLoading) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-slate-50">
+      <div className="flex h-screen w-screen items-center justify-center bg-brand-bg" role="status" aria-live="polite">
         <div className="flex flex-col items-center space-y-3">
-          <div className="w-10 h-10 border-4 border-brand-cyan border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm font-medium text-slate-600">Loading ACCREDO Quality System...</p>
+          <div className="w-10 h-10 border-[3px] border-brand-cyan border-t-transparent rounded-full animate-spin" aria-hidden="true" />
+          <p className="text-sm font-medium text-slate-700">Loading ACCREDO Academic Portal…</p>
         </div>
       </div>
     );
@@ -54,7 +59,7 @@ const AdminLayout = () => {
     setIsUpdatingPassword(false);
 
     if (res.success) {
-      setPasswordSuccess('Password successfully updated!');
+      setPasswordSuccess('Password updated successfully.');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
@@ -71,17 +76,31 @@ const AdminLayout = () => {
 
   return (
     <div className="min-h-screen bg-brand-bg flex">
-      {/* Sidebar */}
-      <Sidebar isCollapsed={isCollapsed} setIsCollapsed={setIsCollapsed} />
+      {/* Skip link for keyboard & screen-reader users */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:bg-brand-cyan focus:text-white focus:rounded-lg focus:text-xs focus:font-semibold focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+
+      {/* Sidebar (fixed desktop + slide-over mobile drawer) */}
+      <Sidebar
+        isCollapsed={isCollapsed}
+        setIsCollapsed={setIsCollapsed}
+        mobileOpen={mobileMenuOpen}
+        setMobileOpen={setMobileMenuOpen}
+      />
 
       {/* Main Container */}
       <div
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${
-          isCollapsed ? 'ml-20' : 'ml-72'
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-200 ${
+          isCollapsed ? 'lg:ml-20' : 'lg:ml-72'
         }`}
       >
         {/* Top Navbar */}
         <Navbar
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenPasswordModal={() => {
             setPasswordError('');
             setPasswordSuccess('');
@@ -91,21 +110,22 @@ const AdminLayout = () => {
 
         {/* Temporary Password Warning Banner */}
         {showForcedPasswordChange && (
-          <div className="mx-6 mt-6 p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between">
-            <div className="flex items-center space-x-3">
-              <ShieldAlert className="w-5 h-5 text-amber-600 flex-shrink-0" />
+          <div className="mx-4 sm:mx-6 mt-5 p-4 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="alert">
+            <div className="flex items-start sm:items-center gap-3">
+              <ShieldAlert className="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
               <div>
-                <p className="text-xs font-semibold text-amber-900">
+                <p className="text-xs font-semibold text-amber-950">
                   Temporary Credentials in Use
                 </p>
-                <p className="text-xs text-amber-700">
+                <p className="text-xs text-amber-800">
                   Your account is using a temporary password. Please set a secure personal password.
                 </p>
               </div>
             </div>
             <button
+              type="button"
               onClick={() => setIsPasswordModalOpen(true)}
-              className="px-3.5 py-1.5 bg-amber-600 text-white rounded-lg text-xs font-semibold hover:bg-amber-700 transition-colors"
+              className="px-3.5 py-2 bg-amber-700 text-white rounded-lg text-xs font-semibold hover:bg-amber-800 transition-colors self-start sm:self-auto"
             >
               Update Password Now
             </button>
@@ -113,8 +133,10 @@ const AdminLayout = () => {
         )}
 
         {/* Main Content View */}
-        <main className="flex-1 p-6 sm:p-8">
-          <Outlet />
+        <main id="main-content" tabIndex={-1} className="flex-1 p-4 sm:p-6 lg:p-8 focus:outline-none">
+          <div className="max-w-[1440px] mx-auto">
+            <Outlet />
+          </div>
         </main>
       </div>
 
@@ -132,66 +154,73 @@ const AdminLayout = () => {
       >
         <form onSubmit={handlePasswordSubmit} className="space-y-4">
           {passwordError && (
-            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
-              {passwordError}
+            <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{passwordError}</span>
             </div>
           )}
 
           {passwordSuccess && (
-            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center space-x-2">
-              <CheckCircle2 className="w-4 h-4" />
+            <div role="status" className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" aria-hidden="true" />
               <span>{passwordSuccess}</span>
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label htmlFor={curPwdId} className="block text-xs font-semibold text-slate-700 mb-1">
               Current Password
             </label>
             <input
+              id={curPwdId}
               type="password"
               required
+              autoComplete="current-password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               placeholder="Enter current or temporary password"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-brand-border focus:outline-none focus:ring-2 focus:ring-brand-cyan/20 focus:border-brand-cyan"
+              className="w-full px-3 py-2 text-sm text-slate-900 rounded-lg border border-brand-border focus:outline-none focus:ring-2 focus:ring-brand-cyan/20 focus:border-brand-cyan"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label htmlFor={newPwdId} className="block text-xs font-semibold text-slate-700 mb-1">
               New Password
             </label>
             <input
+              id={newPwdId}
               type="password"
               required
+              autoComplete="new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="Minimum 6 characters"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-brand-border focus:outline-none focus:ring-2 focus:ring-brand-cyan/20 focus:border-brand-cyan"
+              className="w-full px-3 py-2 text-sm text-slate-900 rounded-lg border border-brand-border focus:outline-none focus:ring-2 focus:ring-brand-cyan/20 focus:border-brand-cyan"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label htmlFor={confPwdId} className="block text-xs font-semibold text-slate-700 mb-1">
               Confirm New Password
             </label>
             <input
+              id={confPwdId}
               type="password"
               required
+              autoComplete="new-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Repeat new password"
-              className="w-full px-3 py-2 text-xs rounded-lg border border-brand-border focus:outline-none focus:ring-2 focus:ring-brand-cyan/20 focus:border-brand-cyan"
+              className="w-full px-3 py-2 text-sm text-slate-900 rounded-lg border border-brand-border focus:outline-none focus:ring-2 focus:ring-brand-cyan/20 focus:border-brand-cyan"
             />
           </div>
 
-          <div className="flex justify-end space-x-3 pt-3 border-t border-brand-border">
+          <div className="flex justify-end gap-3 pt-3 border-t border-brand-border">
             {!showForcedPasswordChange && (
               <button
                 type="button"
                 onClick={() => setIsPasswordModalOpen(false)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-brand-border rounded-lg hover:bg-slate-50 transition-colors"
               >
                 Cancel
               </button>
@@ -199,9 +228,9 @@ const AdminLayout = () => {
             <button
               type="submit"
               disabled={isUpdatingPassword}
-              className="px-4 py-2 text-xs font-semibold text-white bg-brand-cyan hover:bg-brand-cyanHover rounded-lg transition-colors flex items-center"
+              className="px-4 py-2 text-xs font-semibold text-white bg-brand-cyan hover:bg-brand-cyanHover rounded-lg transition-colors flex items-center disabled:opacity-60"
             >
-              {isUpdatingPassword ? 'Updating...' : 'Save Password'}
+              {isUpdatingPassword ? 'Updating…' : 'Save Password'}
             </button>
           </div>
         </form>

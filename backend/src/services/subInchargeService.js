@@ -1,4 +1,4 @@
-const { Op } = require('sequelize');
+const { Op, fn, col } = require('sequelize');
 const {
   sequelize, Department, User, Role, AcademicYear, NaacCriterion, NaacKeyIndicator, NaacMetric, KmiSubmission, KmiEvidence,
   MetricReport, MetricReportItem, SubInchargeVerification, IqacReviewHistory, RepositoryEntry, ResponsibilityAssignment
@@ -25,18 +25,38 @@ const reportJson = (report) => {
 };
 
 class SubInchargeService {
-  // ───────────── dashboard ─────────────
+  // ───────────── dashboard (optimized: eliminates 30+ N+1 queries) ─────────────
   async getDashboard() {
-    const cnt = (s) => KmiSubmission.count({ where: { status: s } });
-    const [received, verifying, verified, needsCorrection, compiled, submittedReports, returnedReports, finalizedReports,
-      totalReports, criteria, recentReturned, pendingActivities] = await Promise.all([
-      cnt(KMI_STATUSES.RECEIVED), cnt(KMI_STATUSES.VERIFYING), cnt(KMI_STATUSES.VERIFIED),
-      cnt(KMI_STATUSES.NEEDS_CORRECTION), cnt(KMI_STATUSES.COMPILED),
-      MetricReport.count({ where: { status: { [Op.in]: [METRIC_REPORT_STATUSES.SUBMITTED_TO_COORDINATOR, METRIC_REPORT_STATUSES.UNDER_EVALUATION] } } }),
-      MetricReport.count({ where: { status: METRIC_REPORT_STATUSES.RETURNED } }),
-      MetricReport.count({ where: { status: METRIC_REPORT_STATUSES.FINALIZED } }),
-      MetricReport.count(),
-      NaacCriterion.findAll({ attributes: ['id', 'criterionNumber', 'title'], order: [['criterionNumber', 'ASC']] }),
+    const [
+      kmiStatusRows,
+      reportStatusRows,
+      criteria,
+      metricCriterionRows,
+      kmiMetricRows,
+      recentReturned,
+      pendingActivities
+    ] = await Promise.all([
+      KmiSubmission.findAll({
+        attributes: ['status', [fn('COUNT', col('id')), 'n']],
+        group: ['status'],
+        raw: true
+      }),
+      MetricReport.findAll({
+        attributes: ['status', [fn('COUNT', col('id')), 'n']],
+        group: ['status'],
+        raw: true
+      }),
+      NaacCriterion.findAll({ attributes: ['id', 'criterionNumber', 'title'], order: [['criterionNumber', 'ASC']], raw: true }),
+      NaacMetric.findAll({
+        attributes: ['id'],
+        include: [{ model: NaacKeyIndicator, as: 'keyIndicator', attributes: ['criterionId'], required: true }],
+        raw: true
+      }),
+      KmiSubmission.findAll({
+        attributes: ['metricId', 'status', [fn('COUNT', col('id')), 'n']],
+        group: ['metricId', 'status'],
+        raw: true
+      }),
       MetricReport.findAll({
         where: { status: METRIC_REPORT_STATUSES.RETURNED }, limit: 5, order: [['updatedAt', 'DESC']],
         include: [
@@ -47,24 +67,58 @@ class SubInchargeService {
       require('../models').Activity.count({ where: { stage: 'iqac_sub' } })
     ]);
 
-    const criterionProgress = [];
-    for (const c of criteria) {
-      const metrics = await NaacMetric.findAll({
-        attributes: ['id'],
-        include: [{ model: NaacKeyIndicator, as: 'keyIndicator', where: { criterionId: c.id }, attributes: [] }]
-      });
-      const ids = metrics.map((m) => m.id);
-      const [total, done] = await Promise.all([
-        KmiSubmission.count({ where: { metricId: { [Op.in]: ids } } }),
-        KmiSubmission.count({ where: { metricId: { [Op.in]: ids }, status: { [Op.in]: [KMI_STATUSES.VERIFIED, KMI_STATUSES.COMPILED] } } })
-      ]);
-      criterionProgress.push({ criterionId: c.id, criterionNumber: c.criterionNumber, title: c.title, totalKmis: total, verifiedKmis: done });
-    }
+    const kmiByStatus = {};
+    kmiStatusRows.forEach((r) => { kmiByStatus[r.status] = Number(r.n); });
+
+    const repByStatus = {};
+    let totalReports = 0;
+    reportStatusRows.forEach((r) => {
+      const n = Number(r.n);
+      repByStatus[r.status] = n;
+      totalReports += n;
+    });
+
+    const criterionByMetricId = new Map();
+    metricCriterionRows.forEach((m) => {
+      criterionByMetricId.set(m.id, m['keyIndicator.criterionId']);
+    });
+
+    const tallyByCriterion = new Map();
+    kmiMetricRows.forEach((r) => {
+      const cid = criterionByMetricId.get(r.metricId);
+      if (!cid) return;
+      const entry = tallyByCriterion.get(cid) || { total: 0, done: 0 };
+      const n = Number(r.n);
+      entry.total += n;
+      if (r.status === KMI_STATUSES.VERIFIED || r.status === KMI_STATUSES.COMPILED) {
+        entry.done += n;
+      }
+      tallyByCriterion.set(cid, entry);
+    });
+
+    const criterionProgress = criteria.map((c) => {
+      const t = tallyByCriterion.get(c.id) || { total: 0, done: 0 };
+      return {
+        criterionId: c.id,
+        criterionNumber: c.criterionNumber,
+        title: c.title,
+        totalKmis: t.total,
+        verifiedKmis: t.done
+      };
+    });
 
     return {
       kpis: {
-        receivedKmis: received, verifyingKmis: verifying, verifiedKmis: verified, needsCorrectionKmis: needsCorrection,
-        compiledKmis: compiled, submittedReports, returnedReports, finalizedReports, totalMetricReports: totalReports,
+        receivedKmis: kmiByStatus[KMI_STATUSES.RECEIVED] || 0,
+        verifyingKmis: kmiByStatus[KMI_STATUSES.VERIFYING] || 0,
+        verifiedKmis: kmiByStatus[KMI_STATUSES.VERIFIED] || 0,
+        needsCorrectionKmis: kmiByStatus[KMI_STATUSES.NEEDS_CORRECTION] || 0,
+        compiledKmis: kmiByStatus[KMI_STATUSES.COMPILED] || 0,
+        submittedReports: (repByStatus[METRIC_REPORT_STATUSES.SUBMITTED_TO_COORDINATOR] || 0) +
+          (repByStatus[METRIC_REPORT_STATUSES.UNDER_EVALUATION] || 0),
+        returnedReports: repByStatus[METRIC_REPORT_STATUSES.RETURNED] || 0,
+        finalizedReports: repByStatus[METRIC_REPORT_STATUSES.FINALIZED] || 0,
+        totalMetricReports: totalReports,
         pendingActivities
       },
       criterionProgress,
@@ -82,9 +136,9 @@ class SubInchargeService {
     if (metricId) where.metricId = metricId;
     if (search) {
       where[Op.or] = [
-        { submissionTitle: { [Op.like]: `%${search}%` } },
-        { subMetricNumber: { [Op.like]: `%${search}%` } },
-        { qualitativeNarrative: { [Op.like]: `%${search}%` } }
+        { submissionTitle: { [Op.iLike]: `%${search}%` } },
+        { subMetricNumber: { [Op.iLike]: `%${search}%` } },
+        { qualitativeNarrative: { [Op.iLike]: `%${search}%` } }
       ];
     }
     const kiInclude = { model: NaacKeyIndicator, as: 'keyIndicator', attributes: ['criterionId', 'indicatorNumber'] };
@@ -387,7 +441,7 @@ class SubInchargeService {
     if (criterionId) where.criterionId = criterionId;
     if (metricId) where.metricId = metricId;
     if (subInchargeId) where.subInchargeId = subInchargeId;
-    if (search) where[Op.or] = [{ title: { [Op.like]: `%${search}%` } }, { observations: { [Op.like]: `%${search}%` } }];
+    if (search) where[Op.or] = [{ title: { [Op.iLike]: `%${search}%` } }, { observations: { [Op.iLike]: `%${search}%` } }];
 
     const { count, rows } = await MetricReport.findAndCountAll({
       where,

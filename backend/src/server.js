@@ -1,7 +1,7 @@
 require('dotenv').config();
 const http = require('http');
 const app = require('./app');
-const { sequelize } = require('./models');
+const { sequelize, User } = require('./models');
 const seedDatabase = require('./seeders/seed');
 const ensureAdmin = require('./seeders/ensureAdmin');
 const seedWorkflowDemo = require('./seeders/seedWorkflowDemo');
@@ -11,37 +11,42 @@ const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {
   try {
+    const t0 = Date.now();
     console.log('Connecting to database...');
     await sequelize.authenticate();
-    console.log('Database connection authenticated successfully.');
+    console.log(`Database connected (${Date.now() - t0} ms).`);
 
-    // Add columns that newer features need to tables from an older build, THEN sync (creates new tables)
-    await sequelize.ensureCompatibleSchema();
-    await sequelize.sync();
-    console.log('Database models synchronized.');
+    // In production with PostgreSQL migrations, set SKIP_STARTUP_SYNC=true and SKIP_STARTUP_SEED=true
+    // to eliminate multi-second cold-start overhead on every container spin-up.
+    if (process.env.SKIP_STARTUP_SYNC !== 'true') {
+      await sequelize.ensureCompatibleSchema();
+      await sequelize.sync();
+      console.log(`Database models synchronized (${Date.now() - t0} ms).`);
+    }
 
-    // Auto-seed if database is freshly created
-    await seedDatabase(false);
-
-    // Guarantee a working admin login (handles old/legacy database files)
-    await ensureAdmin();
-
-    // Principal role + Faculty/HOD demo activities (no-op once activities exist)
-    await seedWorkflowDemo();
-
-    // IQAC Coordinator / Sub-Incharge: NAAC criteria 3–10 + sub-metrics, KMI demo flow, repository backfill
-    await ensureFramework();
-    await ensureKmiDemo();
-    await backfillRepository();
+    if (process.env.SKIP_STARTUP_SEED !== 'true') {
+      const existingUsers = await User.count();
+      if (existingUsers === 0 || process.env.RESET_ADMIN_PASSWORD === 'true') {
+        await seedDatabase(false);
+        await ensureAdmin();
+        await seedWorkflowDemo();
+        await ensureFramework();
+        await ensureKmiDemo();
+        await backfillRepository();
+      } else {
+        console.log('Database already initialized; skipping startup seeders for fast boot.');
+      }
+    }
 
     const server = http.createServer(app);
     server.listen(PORT, () => {
-      console.log(`=======================================================`);
+      console.log('=======================================================');
       console.log(` ACCREDO Backend Server running on port ${PORT}`);
       console.log(` Health Check: http://localhost:${PORT}/api/health`);
       console.log(` Mode: ${process.env.NODE_ENV || 'development'}`);
       console.log(` Database: ${sequelize.getDialect()}`);
-      console.log(`=======================================================`);
+      console.log(` Startup time: ${Date.now() - t0} ms`);
+      console.log('=======================================================');
     });
   } catch (error) {
     console.error('Failed to start ACCREDO backend server:', error);

@@ -138,35 +138,35 @@ const SubInchargeDashboard = () => {
 
   return (
     <div className="space-y-6">
-      {/* Welcome Banner */}
-      <div className="bg-gradient-to-r from-cyan-900 via-slate-900 to-cyan-950 rounded-2xl p-6 text-white shadow-md relative overflow-hidden">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-300 text-xs font-semibold backdrop-blur-sm border border-cyan-400/20">
-              <Sparkles className="w-3.5 h-3.5" />
+      {/* Institutional Header Banner */}
+      <div className="bg-brand-navy rounded-xl p-6 text-white shadow-academic-md border border-slate-800/80">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-white/10 text-amber-200 text-[11px] font-semibold border border-white/15 uppercase tracking-wider">
+              <Layers className="w-3.5 h-3.5" aria-hidden="true" />
               <span>ACCREDO NAAC Quality Assurance System</span>
             </div>
-            <h1 className="text-2xl font-bold tracking-tight">
-              IQAC Sub Incharge Portal
-            </h1>
-            <p className="text-xs text-cyan-100/80 max-w-2xl">
+            <h2 className="font-serif text-xl sm:text-2xl font-bold tracking-tight text-white">
+              IQAC Sub-Incharge Portal
+            </h2>
+            <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
               Workflow Steps 6–9: Review consolidated KMI data submitted by faculty in-charges, verify evidentiary authenticity, compile comprehensive metric reports, and transmit to the IQAC Coordinator.
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Link
               to="/subincharge/verify-compile"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-cyan hover:bg-brand-cyanHover text-white font-bold text-xs shadow-md transition-all"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs shadow-sm transition-colors"
             >
-              <CheckCircle2 className="w-4 h-4" />
+              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
               <span>Verify Sub-Metrics</span>
             </Link>
             <Link
               to="/subincharge/report-builder"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold text-xs border border-white/20 backdrop-blur-sm transition-all"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold text-xs border border-white/20 transition-colors"
             >
-              <FileSpreadsheet className="w-4 h-4" />
+              <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
               <span>Prepare Metric Report</span>
             </Link>
           </div>
@@ -175,10 +175,10 @@ const SubInchargeDashboard = () => {
 
       {/* Returned Reports Urgent Alert Banner (Step 12A) */}
       {recentReturned.length > 0 && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+        <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-lg bg-rose-100 flex items-center justify-center flex-shrink-0 text-rose-600 mt-0.5">
-              <RotateCcw className="w-5 h-5 animate-spin-slow" />
+            <div className="w-9 h-9 rounded-lg bg-rose-100 flex items-center justify-center flex-shrink-0 text-rose-700 mt-0.5">
+              <RotateCcw className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
               <h3 className="text-sm font-bold text-rose-900">

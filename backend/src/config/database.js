@@ -1,8 +1,35 @@
 const { Sequelize } = require('sequelize');
-const path = require('path');
 require('dotenv').config();
 
-const dialect = process.env.DB_DIALECT || 'sqlite';
+/**
+ * PostgreSQL-only Sequelize connection with production connection pooling and TCP keepAlive.
+ * Supports either DATABASE_URL or discrete DB_HOST / DB_PORT / DB_NAME / DB_USER / DB_PASSWORD.
+ */
+
+const buildSslOptions = () => {
+  if (process.env.DB_SSL === 'false') return false;
+  if (process.env.DB_SSL === 'true' || process.env.NODE_ENV === 'production') {
+    return {
+      require: true,
+      rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true'
+    };
+  }
+  return false;
+};
+
+const pool = {
+  max: parseInt(process.env.DB_POOL_MAX || '10', 10),
+  min: parseInt(process.env.DB_POOL_MIN || '2', 10),
+  acquire: parseInt(process.env.DB_POOL_ACQUIRE || '30000', 10),
+  idle: parseInt(process.env.DB_POOL_IDLE || '10000', 10),
+  evict: 1000
+};
+
+const dialectOptions = {
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10000,
+  ssl: buildSslOptions()
+};
 
 let sequelize;
 
@@ -10,73 +37,27 @@ if (process.env.DATABASE_URL) {
   sequelize = new Sequelize(process.env.DATABASE_URL, {
     dialect: 'postgres',
     protocol: 'postgres',
-    dialectOptions: {
-      ssl: process.env.NODE_ENV === 'production' ? {
-        require: true,
-        rejectUnauthorized: false
-      } : false
-    },
-    logging: false
+    pool,
+    dialectOptions,
+    logging: process.env.DB_LOGGING === 'true' ? console.log : false
   });
-} else if (dialect === 'postgres') {
+} else {
   sequelize = new Sequelize(
     process.env.DB_NAME || 'accredo_db',
     process.env.DB_USER || 'postgres',
     process.env.DB_PASSWORD || 'postgres',
     {
-      host: process.env.DB_HOST || 'localhost',
-      port: process.env.DB_PORT || 5432,
+      host: process.env.DB_HOST || '127.0.0.1',
+      port: parseInt(process.env.DB_PORT || '5432', 10),
       dialect: 'postgres',
-      logging: false,
-      pool: {
-        max: 5,
-        min: 0,
-        acquire: 30000,
-        idle: 10000
-      }
+      pool,
+      dialectOptions,
+      logging: process.env.DB_LOGGING === 'true' ? console.log : false
     }
   );
-} else {
-  // Persistent SQLite database file
-  const storagePath = path.resolve(__dirname, '../../database.sqlite');
-  sequelize = new Sequelize({
-    dialect: 'sqlite',
-    storage: storagePath,
-    logging: false
-  });
 }
 
-/**
- * Additive schema upgrade. `sequelize.sync()` creates missing *tables* but never adds columns to
- * tables that already exist, so a database created by an older ACCREDO build (e.g. the
- * Faculty/HOD release) would lack the columns the IQAC / Sub-Incharge features need.
- * Missing columns are added here; nothing is ever dropped or rewritten.
- */
-sequelize.ensureCompatibleSchema = async () => {
-  const { DataTypes } = require('sequelize');
-  const qi = sequelize.getQueryInterface();
-  const wanted = {
-    naac_metrics: { parentMetricId: { type: DataTypes.INTEGER, allowNull: true } },
-    notifications: {
-      senderId: { type: DataTypes.INTEGER, allowNull: true },
-      entityType: { type: DataTypes.STRING, allowNull: true },
-      entityId: { type: DataTypes.INTEGER, allowNull: true }
-    }
-  };
-  for (const [table, columns] of Object.entries(wanted)) {
-    let existing;
-    try {
-      existing = await qi.describeTable(table);
-    } catch (_) {
-      continue; // table not created yet; sync() will build it with every column
-    }
-    for (const [name, def] of Object.entries(columns)) {
-      if (!existing[name]) {
-        await qi.addColumn(table, name, def);
-        console.log(`[schema] Added ${table}.${name}`);
-      }
-    }
-  }
-};
+// No-op compatibility hook retained for callers; schema changes are managed via Sequelize migrations.
+sequelize.ensureCompatibleSchema = async () => {};
 
 module.exports = sequelize;

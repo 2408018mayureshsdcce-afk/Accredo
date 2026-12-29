@@ -25,7 +25,7 @@ const paging = (q, def = 10) => {
   return { limit, page, offset: (page - 1) * limit };
 };
 
-// Same "evidenceFiles" shape the Sub-Incharge screens always used, now backed by real files.
+// Same "evidenceFiles" shape the Sub-Incharge screens always used, now backed by Cloudinary metadata.
 const evidenceDto = (rows = []) =>
   rows
     .slice()
@@ -36,6 +36,15 @@ const evidenceDto = (rows = []) =>
       type: e.mimeType,
       size: humanSize(e.sizeBytes),
       sizeBytes: e.sizeBytes,
+      secureUrl: e.secureUrl || null,
+      publicId: e.publicId || null,
+      resourceType: e.resourceType || 'raw',
+      deliveryType: e.deliveryType || 'authenticated',
+      isConfidential: e.isConfidential !== false,
+      category: e.category || 'KMI Evidence',
+      uploaderRole: e.uploaderRole || 'Faculty',
+      uploadedById: e.uploadedById || null,
+      uploadedAt: e.uploadedAt || e.createdAt || null,
       downloadUrl: `/kmi/evidence/${e.id}`
     }));
 
