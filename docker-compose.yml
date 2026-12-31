@@ -6,15 +6,15 @@ services:
     container_name: accredo-postgres
     restart: always
     environment:
-      POSTGRES_DB: accredo_db
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: accredo_secure_password_2026
+      POSTGRES_DB: ${DB_NAME:-accredo_db}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-accredo_db}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -31,18 +31,23 @@ services:
     environment:
       NODE_ENV: production
       PORT: 5000
-      DB_DIALECT: postgres
       DB_HOST: db
       DB_PORT: 5432
-      DB_NAME: accredo_db
-      DB_USER: postgres
-      DB_PASSWORD: accredo_secure_password_2026
-      JWT_SECRET: accredo_super_secret_jwt_key_2026_institutional_quality
-      JWT_EXPIRES_IN: 7d
-      UPLOADS_DIR: /app/uploads
-      # SEED_DEMO_DATA: "false"   # uncomment for a real deployment (no sample users/activities/KMI data)
-    volumes:
-      - uploads_data:/app/uploads
+      DB_NAME: ${DB_NAME:-accredo_db}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_SSL: "false"
+      DB_POOL_MAX: 10
+      DB_POOL_MIN: 2
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:?Set CLOUDINARY_CLOUD_NAME in .env}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:?Set CLOUDINARY_API_KEY in .env}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:?Set CLOUDINARY_API_SECRET in .env}
+      CLOUDINARY_FOLDER: ${CLOUDINARY_FOLDER:-accredo}
+      SKIP_STARTUP_SYNC: "true"
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
     ports:
       - "5000:5000"
 
@@ -59,4 +64,3 @@ services:
 
 volumes:
   postgres_data:
-  uploads_data:

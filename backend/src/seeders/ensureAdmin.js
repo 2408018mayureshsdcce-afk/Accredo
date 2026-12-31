@@ -1,4 +1,4 @@
-const bcrypt = require('bcryptjs');
+const { hashPassword } = require('../services/passwordService');
 const { User, Role, Department } = require('../models');
 
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'admin@accredo.edu').toLowerCase();
@@ -35,7 +35,7 @@ const ensureAdmin = async () => {
   if (!adminRole) return; // database not seeded yet; the seeder will handle it
 
   let admin = await User.findOne({ where: { email: ADMIN_EMAIL } });
-  const hash = async () => bcrypt.hash(ADMIN_PASSWORD, await bcrypt.genSalt(10));
+  const hash = async () => hashPassword(ADMIN_PASSWORD);
 
   if (!admin) {
     const dept = await Department.findOne({ where: { code: 'CSE' } });

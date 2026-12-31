@@ -1,4 +1,4 @@
-const bcrypt = require('bcryptjs');
+const { hashPassword } = require('../services/passwordService');
 const {
   User,
   Role,
@@ -18,7 +18,9 @@ const { SYSTEM_MODULES, PERMISSIONS } = require('../config/constants');
 
 const seedDatabase = async (force = false) => {
   try {
-    await sequelize.sync();
+    if (process.env.SKIP_STARTUP_SYNC !== 'true') {
+      await sequelize.sync();
+    }
     const userCount = await User.count();
     if (userCount > 0 && !force) {
       console.log('Database already populated. Skipping automatic seeding.');
@@ -134,9 +136,8 @@ const seedDatabase = async (force = false) => {
     }
 
     // 5. Seed Users
-    const salt = await bcrypt.genSalt(10);
-    const adminPasswordHash = await bcrypt.hash('Admin@123', salt);
-    const facultyPasswordHash = await bcrypt.hash('Faculty@123', salt);
+    const adminPasswordHash = await hashPassword('Admin@123');
+    const facultyPasswordHash = await hashPassword('Faculty@123');
 
     const [adminUser] = await User.findOrCreate({
       where: { email: 'admin@accredo.edu' },

@@ -1,5 +1,6 @@
 const { Role, Permission, RolePermission, User, ActivityLog } = require('../models');
 const { SYSTEM_MODULES, PERMISSIONS } = require('../config/constants');
+const { invalidateRolePermissionsCache } = require('../services/rolePermissionCache');
 
 const getRoles = async (req, res, next) => {
   try {
@@ -94,6 +95,8 @@ const updateRolePermissions = async (req, res, next) => {
       await RolePermission.bulkCreate(records);
     }
 
+    invalidateRolePermissionsCache();
+
     const updatedRole = await Role.findByPk(roleId, {
       include: [{ model: Permission, as: 'permissions', through: { attributes: [] } }]
     });
@@ -180,6 +183,8 @@ const createRole = async (req, res, next) => {
       description: description ? description.trim() : null,
       isSystem: false
     });
+
+    invalidateRolePermissionsCache();
 
     await ActivityLog.create({
       userId: req.user?.id,

@@ -32,6 +32,7 @@ const AssignResponsibilities = () => {
 
   // Filters
   const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [academicYearFilter, setAcademicYearFilter] = useState('');
   const [departmentFilter, setDepartmentFilter] = useState('');
   const [criterionFilter, setCriterionFilter] = useState('');
@@ -125,7 +126,7 @@ const AssignResponsibilities = () => {
       const params = {
         page: currentPage,
         limit: 10,
-        search: search.trim() || undefined,
+        search: appliedSearch.trim() || undefined,
         academicYearId: academicYearFilter || undefined,
         departmentId: departmentFilter || undefined,
         criterionId: criterionFilter || undefined,
@@ -152,7 +153,7 @@ const AssignResponsibilities = () => {
 
   useEffect(() => {
     fetchAssignments();
-  }, [currentPage, academicYearFilter, departmentFilter, criterionFilter, statusFilter, typeFilter]);
+  }, [currentPage, appliedSearch, academicYearFilter, departmentFilter, criterionFilter, statusFilter, typeFilter]);
 
   // Dynamic KIs and Metrics cascading in modal
   useEffect(() => {
@@ -389,7 +390,7 @@ const AssignResponsibilities = () => {
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   setCurrentPage(1);
-                  fetchAssignments();
+                  setAppliedSearch(search);
                 }
               }}
               className="w-full pl-9 pr-4 py-2 text-xs rounded-lg border border-brand-border bg-white focus:outline-none focus:ring-2 focus:ring-brand-cyan/20 focus:border-brand-cyan"
@@ -479,11 +480,12 @@ const AssignResponsibilities = () => {
               <option value="Key Metric Indicator">Key Metric</option>
             </select>
 
-            {(search || departmentFilter || criterionFilter || statusFilter || typeFilter) && (
+            {(search || appliedSearch || departmentFilter || criterionFilter || statusFilter || typeFilter) && (
               <button
                 type="button"
                 onClick={() => {
                   setSearch('');
+                  setAppliedSearch('');
                   setDepartmentFilter('');
                   setCriterionFilter('');
                   setStatusFilter('');

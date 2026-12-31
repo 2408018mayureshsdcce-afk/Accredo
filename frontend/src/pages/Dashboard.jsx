@@ -44,10 +44,10 @@ const Dashboard = () => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-96">
+      <div className="flex items-center justify-center h-96" role="status" aria-live="polite">
         <div className="flex flex-col items-center space-y-3">
-          <div className="w-8 h-8 border-4 border-brand-cyan border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs text-brand-muted">Aggregating institutional indicators...</p>
+          <div className="w-8 h-8 border-[3px] border-brand-cyan border-t-transparent rounded-full animate-spin" aria-hidden="true" />
+          <p className="text-xs font-medium text-brand-muted">Aggregating institutional indicators…</p>
         </div>
       </div>
     );
@@ -55,8 +55,18 @@ const Dashboard = () => {
 
   if (error) {
     return (
-      <div className="p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-sm">
-        {error}
+      <div role="alert" className="p-4 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-sm flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+        <button
+          type="button"
+          onClick={fetchDashboard}
+          className="px-3 py-1.5 text-xs font-semibold bg-white border border-rose-300 text-rose-700 rounded-lg hover:bg-rose-100 transition-colors"
+        >
+          Retry
+        </button>
       </div>
     );
   }
@@ -478,7 +488,7 @@ const Dashboard = () => {
             </p>
           </div>
           <div className="flex items-center space-x-1.5 text-xs text-brand-cyan font-semibold">
-            <Activity className="w-4 h-4 animate-pulse" />
+            <Activity className="w-4 h-4" aria-hidden="true" />
             <span>Audit Trail Active</span>
           </div>
         </div>

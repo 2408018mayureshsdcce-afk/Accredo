@@ -1,4 +1,4 @@
-const bcrypt = require('bcryptjs');
+const { hashPassword } = require('../services/passwordService');
 const {
   User, Role, Permission, RolePermission, Department, AcademicYear, NaacCriterion,
   NaacKeyIndicator, NaacMetric, ResponsibilityAssignment, Activity, ActivityDocument,
@@ -64,7 +64,7 @@ const seedWorkflowDemo = async () => {
     }
 
     console.log('[workflow-demo] Seeding Faculty/HOD demo data...');
-    const hash = await bcrypt.hash('Faculty@123', await bcrypt.genSalt(10));
+    const hash = await hashPassword('Faculty@123');
     const mkUser = async (fullName, email, phone, roleId, departmentId) =>
       (await User.findOrCreate({
         where: { email },

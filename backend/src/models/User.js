@@ -45,7 +45,13 @@ const User = sequelize.define('User', {
   }
 }, {
   timestamps: true,
-  tableName: 'users'
+  tableName: 'users',
+  indexes: [
+    { unique: true, fields: ['email'] },
+    { fields: ['roleId'] },
+    { fields: ['departmentId'] },
+    { fields: ['isActive'] }
+  ]
 });
 
 module.exports = User;

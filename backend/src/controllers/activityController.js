@@ -1,6 +1,6 @@
-const fs = require('fs');
 const { Op, fn, col } = require('sequelize');
 const {
+  sequelize,
   Activity,
   ActivityDocument,
   ActivityReview,
@@ -28,7 +28,8 @@ const {
   MAX_UPLOAD_BYTES
 } = require('../config/constants');
 const { normalizeActivityInput, getCompleteness } = require('../services/activityValidation');
-const { saveBase64File, resolveStoredPath, removeStoredFile, removeActivityFolder } = require('../services/fileStorage');
+const cloudinaryStorage = require('../services/cloudinaryStorage');
+const { removeStoredFile, removeActivityFolder } = require('../services/fileStorage');
 const workflow = require('../services/workflowService');
 
 // ───────────────────────── helpers ─────────────────────────
@@ -55,7 +56,7 @@ const canView = (activity, user) => {
 };
 
 const isEditable = (activity, user) =>
-  activity.facultyId === user.id && activity.stage === STAGES.FACULTY;
+  (activity.facultyId === user.id && activity.stage === STAGES.FACULTY) || roleOf(user) === 'admin';
 
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 
@@ -86,7 +87,7 @@ const applyListFilters = (where, q) => {
     const like = `%${q.search}%`;
     where[Op.and] = [
       ...(where[Op.and] || []),
-      { [Op.or]: [{ title: { [Op.like]: like } }, { activityCode: { [Op.like]: like } }, { activityType: { [Op.like]: like } }] }
+      { [Op.or]: [{ title: { [Op.iLike]: like } }, { activityCode: { [Op.iLike]: like } }, { activityType: { [Op.iLike]: like } }] }
     ];
   }
   return where;
@@ -405,16 +406,33 @@ const updateActivity = async (req, res, next) => {
 
 const deleteActivity = async (req, res, next) => {
   try {
-    const activity = await loadActivity(req.params.id);
+    const activity = await loadActivity(req.params.id, [{ model: ActivityDocument, as: 'documents' }]);
     if (!activity) return fail(res, 404, 'Activity not found.');
-    if (activity.facultyId !== req.user.id) return fail(res, 403, 'You can only delete your own activities.');
+    if (activity.facultyId !== req.user.id && roleOf(req.user) !== 'admin') {
+      return fail(res, 403, 'You can only delete your own activities.');
+    }
     const reviewCount = await ActivityReview.count({ where: { activityId: activity.id } });
     if (activity.status !== ACTIVITY_STATUSES.DRAFT || reviewCount > 0) {
       return fail(res, 409, 'Only drafts that were never submitted can be deleted.');
     }
+    const docsToDelete = activity.documents || [];
     await ActivityDocument.destroy({ where: { activityId: activity.id } });
-    removeActivityFolder(activity.id);
     await activity.destroy();
+    // Remove stored assets from Cloudinary (and any legacy local folder)
+    await Promise.allSettled(
+      docsToDelete.map((d) =>
+        d.publicId
+          ? cloudinaryStorage.deleteAsset({
+              publicId: d.publicId,
+              resourceType: d.resourceType,
+              deliveryType: d.deliveryType
+            })
+          : d.storagePath
+            ? removeStoredFile(d.storagePath)
+            : null
+      )
+    );
+    removeActivityFolder(activity.id);
     await ActivityLog.create({
       userId: req.user.id,
       action: 'Activity Draft Deleted',
@@ -427,16 +445,17 @@ const deleteActivity = async (req, res, next) => {
   }
 };
 
-// ───────────────────────── documents ─────────────────────────
+// ───────────────────────── documents (Cloudinary signed storage) ─────────────────────────
 
 const uploadDocument = async (req, res, next) => {
+  let uploadedAsset = null;
   try {
     const activity = await loadActivity(req.params.id);
     if (!activity) return fail(res, 404, 'Activity not found.');
     if (!isEditable(activity, req.user)) {
       return fail(res, 403, 'Documents can only be changed while the activity is a draft or has been returned.');
     }
-    const { docType, fileName, mimeType, data } = req.body || {};
+    const { docType, fileName, mimeType, data, isConfidential, cloudinaryUpload } = req.body || {};
     const def = DOCUMENT_TYPES.find((d) => d.key === docType);
     if (!def) return fail(res, 400, 'Unknown document type.');
 
@@ -445,16 +464,99 @@ const uploadDocument = async (req, res, next) => {
       return fail(res, 400, `You can upload at most ${def.max || 10} files for ${docType}.`);
     }
 
-    const meta = saveBase64File({ activityId: activity.id, docType, fileName, mimeType, data });
+    const confidential = typeof isConfidential === 'boolean' ? isConfidential : Boolean(def.confidential);
 
-    // Single-file types replace the previous upload.
-    if (!def.multiple) {
-      for (const old of existing) {
-        removeStoredFile(old.storagePath);
-        await old.destroy();
-      }
+    // Supports BOTH direct client-to-Cloudinary signed upload confirmation and server-signed upload.
+    if (cloudinaryUpload && cloudinaryUpload.publicId && cloudinaryUpload.secureUrl) {
+      uploadedAsset = cloudinaryStorage.verifyDirectUploadResult({
+        publicId: cloudinaryUpload.publicId,
+        version: cloudinaryUpload.version,
+        signature: cloudinaryUpload.signature,
+        secureUrl: cloudinaryUpload.secureUrl,
+        resourceType: cloudinaryUpload.resourceType,
+        deliveryType: cloudinaryUpload.deliveryType || (confidential ? 'authenticated' : 'upload'),
+        bytes: cloudinaryUpload.sizeBytes ?? cloudinaryUpload.bytes,
+        fileName: fileName || cloudinaryUpload.fileName,
+        mimeType: mimeType || cloudinaryUpload.mimeType,
+        allowedGroups: def.accept,
+        hint: def.hint
+      });
+    } else {
+      const buffer = cloudinaryStorage.decodeAndValidateBase64({
+        fileName,
+        mimeType,
+        data,
+        allowedGroups: def.accept,
+        hint: def.hint
+      });
+      uploadedAsset = await cloudinaryStorage.uploadBufferSigned({
+        buffer,
+        subFolder: `activities/${activity.id}`,
+        fileName,
+        mimeType,
+        isConfidential: confidential,
+        allowedGroups: def.accept,
+        hint: def.hint
+      });
     }
-    const doc = await ActivityDocument.create({ ...meta, activityId: activity.id, uploadedById: req.user.id });
+
+    // Persist metadata in DB inside a transaction; if DB save fails, delete from Cloudinary immediately.
+    let doc;
+    try {
+      doc = await sequelize.transaction(async (transaction) => {
+        if (!def.multiple && existing.length) {
+          await ActivityDocument.destroy({ where: { id: existing.map((o) => o.id) }, transaction });
+        }
+        return ActivityDocument.create(
+          {
+            activityId: activity.id,
+            docType,
+            category: def.key,
+            fileName: uploadedAsset.fileName,
+            mimeType: uploadedAsset.mimeType,
+            sizeBytes: uploadedAsset.sizeBytes,
+            secureUrl: uploadedAsset.secureUrl,
+            publicId: uploadedAsset.publicId,
+            resourceType: uploadedAsset.resourceType,
+            deliveryType: uploadedAsset.deliveryType,
+            isConfidential: confidential,
+            uploadedById: req.user.id,
+            uploaderRole: req.user.role?.name || 'Faculty',
+            uploadedAt: uploadedAsset.uploadedAt || new Date(),
+            storagePath: uploadedAsset.publicId
+          },
+          { transaction }
+        );
+      });
+    } catch (dbErr) {
+      // Mandatory rollback: remove the newly uploaded file from Cloudinary so no orphan remains.
+      if (uploadedAsset?.publicId) {
+        await cloudinaryStorage.deleteAsset({
+          publicId: uploadedAsset.publicId,
+          resourceType: uploadedAsset.resourceType,
+          deliveryType: uploadedAsset.deliveryType
+        });
+      }
+      throw dbErr;
+    }
+
+    // After DB commit, delete replaced single-file assets from Cloudinary.
+    if (!def.multiple && existing.length) {
+      await Promise.allSettled(
+        existing.map((old) =>
+          old.publicId
+            ? cloudinaryStorage.deleteAsset({
+                publicId: old.publicId,
+                resourceType: old.resourceType,
+                deliveryType: old.deliveryType
+              })
+            : old.storagePath
+              ? removeStoredFile(old.storagePath)
+              : null
+        )
+      );
+    }
+
     const { storagePath, ...safe } = doc.toJSON();
     return res.status(201).json({ success: true, message: `${docType} uploaded.`, document: safe });
   } catch (error) {
@@ -471,8 +573,18 @@ const deleteDocument = async (req, res, next) => {
     }
     const doc = await ActivityDocument.findOne({ where: { id: req.params.docId, activityId: activity.id } });
     if (!doc) return fail(res, 404, 'Document not found.');
-    removeStoredFile(doc.storagePath);
+    const oldMeta = {
+      publicId: doc.publicId,
+      resourceType: doc.resourceType,
+      deliveryType: doc.deliveryType,
+      storagePath: doc.storagePath
+    };
     await doc.destroy();
+    if (oldMeta.publicId) {
+      await cloudinaryStorage.deleteAsset(oldMeta);
+    } else if (oldMeta.storagePath) {
+      removeStoredFile(oldMeta.storagePath);
+    }
     return res.json({ success: true, message: 'Document removed.' });
   } catch (error) {
     next(error);
@@ -487,17 +599,55 @@ const downloadDocument = async (req, res, next) => {
     const doc = await ActivityDocument.findOne({ where: { id: req.params.docId, activityId: activity.id } });
     if (!doc) return fail(res, 404, 'Document not found.');
 
-    const full = resolveStoredPath(doc.storagePath);
-    if (!full || !fs.existsSync(full)) return fail(res, 404, 'The stored file is missing.');
+    const buffer = await cloudinaryStorage.readAssetBuffer({
+      secureUrl: doc.secureUrl,
+      publicId: doc.publicId,
+      resourceType: doc.resourceType,
+      deliveryType: doc.deliveryType,
+      storagePath: doc.storagePath,
+      fileName: doc.fileName
+    });
 
-    const inline = req.query.inline === '1' && doc.mimeType.startsWith('image/');
+    const inline = req.query.inline === '1' && (doc.mimeType.startsWith('image/') || doc.mimeType === 'application/pdf');
     res.setHeader('Content-Type', doc.mimeType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', doc.isConfidential ? 'private, no-store' : 'private, max-age=300');
     res.setHeader(
       'Content-Disposition',
       `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(doc.fileName)}`
     );
-    return fs.createReadStream(full).pipe(res);
+    return res.send(buffer);
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getDocumentAccessUrl = async (req, res, next) => {
+  try {
+    const activity = await loadActivity(req.params.id);
+    if (!activity) return fail(res, 404, 'Activity not found.');
+    if (!canView(activity, req.user)) return fail(res, 403, 'You do not have access to this activity.');
+    const doc = await ActivityDocument.findOne({ where: { id: req.params.docId, activityId: activity.id } });
+    if (!doc) return fail(res, 404, 'Document not found.');
+
+    const inline = req.query.inline === '1';
+    const deliveryUrl = cloudinaryStorage.getDeliveryUrl({
+      secureUrl: doc.secureUrl,
+      publicId: doc.publicId,
+      resourceType: doc.resourceType,
+      deliveryType: doc.deliveryType,
+      fileName: doc.fileName,
+      inline
+    });
+
+    return res.json({
+      success: true,
+      fileName: doc.fileName,
+      mimeType: doc.mimeType,
+      isConfidential: doc.isConfidential,
+      deliveryType: doc.deliveryType,
+      url: deliveryUrl
+    });
   } catch (error) {
     next(error);
   }
@@ -573,6 +723,7 @@ module.exports = {
   uploadDocument,
   deleteDocument,
   downloadDocument,
+  getDocumentAccessUrl,
   submitActivity,
   reviewActivity
 };

@@ -6,11 +6,17 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node src/server.js",
+    "db:migrate": "npx sequelize-cli db:migrate",
+    "db:migrate:undo": "npx sequelize-cli db:migrate:undo",
+    "db:migrate:status": "npx sequelize-cli db:migrate:status",
+    "db:migrate:from-sqlite": "node scripts/migrate-sqlite-to-postgres.js",
     "seed": "node src/seeders/seed.js",
     "seed:workflow": "node src/seeders/runWorkflowSeed.js",
     "reset-admin": "RESET_ADMIN_PASSWORD=true node src/server.js",
     "test:e2e": "node tests/e2e.js",
-    "test:api": "node tests/verify-api.js"
+    "test:api": "node tests/verify-api.js",
+    "test:cloudinary": "node tests/test-cloudinary.js",
+    "test:postgres": "node tests/verify-postgres-full.js"
   },
   "keywords": [
     "naac",
@@ -23,6 +29,8 @@
   "license": "ISC",
   "dependencies": {
     "bcryptjs": "^2.4.3",
+    "cloudinary": "^2.12.1",
+    "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
@@ -31,6 +39,12 @@
     "pg": "^8.13.1",
     "pg-hstore": "^2.3.4",
     "sequelize": "^6.37.5",
+    "sequelize-cli": "^6.6.5"
+  },
+  "optionalDependencies": {
     "sqlite3": "^5.1.7"
+  },
+  "devDependencies": {
+    "embedded-postgres": "^19.0.0-beta.20"
   }
 }

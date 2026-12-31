@@ -83,6 +83,22 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  const dismissPasswordPrompt = async () => {
+    try {
+      const res = await api.post('/auth/dismiss-password-prompt');
+      if (res.data.success && user) {
+        updateUser({ ...user, mustChangePassword: false });
+        return { success: true };
+      }
+      return { success: false, message: res.data.message };
+    } catch (err) {
+      return {
+        success: false,
+        message: err.response?.data?.message || 'Failed to save preference'
+      };
+    }
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -93,7 +109,8 @@ export const AuthProvider = ({ children }) => {
         login,
         logout,
         updateUser,
-        changePassword
+        changePassword,
+        dismissPasswordPrompt
       }}
     >
       {children}

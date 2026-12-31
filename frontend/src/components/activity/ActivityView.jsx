@@ -5,18 +5,18 @@ import { downloadDocument, fetchImageUrl, formatBytes, formatDate, formatDateTim
 
 export const Field = ({ label, children, wide = false }) => (
   <div className={wide ? 'sm:col-span-2 lg:col-span-3' : ''}>
-    <dt className="text-[11px] font-medium text-brand-muted">{label}</dt>
-    <dd className="mt-0.5 text-xs text-slate-700 whitespace-pre-line break-words">
+    <dt className="text-[11px] font-semibold uppercase tracking-wide text-brand-muted">{label}</dt>
+    <dd className="mt-1 text-xs text-slate-800 whitespace-pre-line break-words leading-relaxed">
       {children === null || children === undefined || children === '' ? '—' : children}
     </dd>
   </div>
 );
 
 export const SectionCard = ({ title, subtitle, action, children, className = '' }) => (
-  <section className={`bg-white rounded-xl border border-brand-border shadow-sm ${className}`}>
-    <header className="px-5 py-4 border-b border-brand-border flex items-start justify-between gap-3">
-      <div>
-        <h3 className="text-sm font-semibold text-slate-700">{title}</h3>
+  <section className={`bg-white rounded-xl border border-brand-border shadow-academic ${className}`}>
+    <header className="px-5 py-4 border-b border-brand-border flex items-start justify-between gap-3 bg-slate-50/50 rounded-t-xl">
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
         {subtitle && <p className="text-xs text-brand-muted mt-0.5">{subtitle}</p>}
       </div>
       {action}

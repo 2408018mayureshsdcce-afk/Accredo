@@ -33,7 +33,7 @@ const listActivities = async (user, q) => {
   if (q.status) where.status = q.status;
   if (q.search) {
     const like = `%${q.search}%`;
-    where[Op.and] = [{ [Op.or]: [{ title: { [Op.like]: like } }, { activityCode: { [Op.like]: like } }, { activityType: { [Op.like]: like } }] }];
+    where[Op.and] = [{ [Op.or]: [{ title: { [Op.iLike]: like } }, { activityCode: { [Op.iLike]: like } }, { activityType: { [Op.iLike]: like } }] }];
   }
   const { limit, page, offset } = paging(q, 10);
   const { count, rows } = await Activity.findAndCountAll({
@@ -62,7 +62,7 @@ const mapActivity = async (user, id, { criterionId, keyIndicatorId, metricId, ma
     await ActivityReview.create({
       activityId: activity.id, actorId: user.id, actorRole: user.role?.name, action: 'NAAC Mapped',
       fromStage: activity.stage, toStage: activity.stage,
-      remarks: `Mapped to Criterion ${crit.criterionNumber} → KI ${ki.indicatorNumber} → Metric ${metric.metricNumber}.${mappingNotes ? ` ${mappingNotes}` : ''}`
+      remarks: `Mapped to Criterion ${crit.criterionNumber} -> KI ${ki.indicatorNumber} -> Metric ${metric.metricNumber}.${mappingNotes ? ` ${mappingNotes}` : ''}`
     }, { transaction });
     await ActivityLog.create({
       userId: user.id, action: 'Activity NAAC Mapped', module: 'Activity Workflow',
@@ -176,7 +176,7 @@ const evaluateMetricReport = async (user, id, { decision, suggestions, completen
 const getRepositoryEntries = async (q) => {
   const where = {};
   ['criterionId', 'keyIndicatorId', 'metricId', 'entryType', 'departmentId', 'academicYear'].forEach((k) => { if (q[k]) where[k] = q[k]; });
-  if (q.search) where.title = { [Op.like]: `%${q.search}%` };
+  if (q.search) where.title = { [Op.iLike]: `%${q.search}%` };
   const { limit, page, offset } = paging(q, 15);
   const { count, rows } = await RepositoryEntry.findAndCountAll({
     where,

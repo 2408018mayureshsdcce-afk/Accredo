@@ -1,11 +1,11 @@
-const fs = require('fs');
 const { Op } = require('sequelize');
 const {
   sequelize, KmiSubmission, KmiEvidence, IqacReviewHistory, ResponsibilityAssignment,
   NaacMetric, NaacKeyIndicator, NaacCriterion, Department, User, SubInchargeVerification
 } = require('../models');
 const { KMI_STATUSES, NOTIFICATION_TYPES, KMI_EVIDENCE, ROLE_NAMES } = require('../config/constants');
-const { saveEvidenceFile, resolveStoredPath, removeStoredFile } = require('./fileStorage');
+const cloudinaryStorage = require('./cloudinaryStorage');
+const { removeStoredFile } = require('./fileStorage');
 const { subInchargesForCriterion, notify } = require('./notificationService');
 const { httpError, activeYearName, kmiJson, paging } = require('./common');
 
@@ -102,10 +102,15 @@ const getOne = async (user, id) => {
 
 const cleanFiles = (files) => (Array.isArray(files) ? files : []);
 
-const MAX_COMBINED_BYTES = 30 * 1024 * 1024;
+const MAX_COMBINED_BYTES = 40 * 1024 * 1024;
 const validateBody = (metric, body, existingFileCount, newFileCount, newFiles = []) => {
-  const rawBytes = newFiles.reduce((t, f) => t + Math.floor(String(f.data || '').length * 0.75), 0);
-  if (rawBytes > MAX_COMBINED_BYTES) throw httpError('The files in one submission may total at most 30 MB. Upload the rest after resubmitting.');
+  const rawBytes = newFiles.reduce((t, f) => {
+    if (f.cloudinaryUpload?.sizeBytes) return t + Number(f.cloudinaryUpload.sizeBytes);
+    return t + Math.floor(String(f.data || '').length * 0.75);
+  }, 0);
+  if (rawBytes > MAX_COMBINED_BYTES) {
+    throw httpError('The files in one submission may total at most 40 MB. Upload the rest after resubmitting.');
+  }
   const title = String(body.submissionTitle || '').trim();
   if (!title) throw httpError('A title for this submission is required.');
   const quant = metric.metricType?.includes('Quantitative');
@@ -122,19 +127,79 @@ const validateBody = (metric, body, existingFileCount, newFileCount, newFiles = 
   return { title, value };
 };
 
-const saveFiles = async (kmi, userId, files, transaction) => {
-  const saved = [];
+/**
+ * Validate & upload all KMI evidence files to Cloudinary (authenticated delivery).
+ * Returns uploaded metadata array; rolls back any already-uploaded files if a later file fails.
+ */
+const uploadEvidenceFiles = async (subFolder, files) => {
+  const uploaded = [];
   try {
     for (const f of files) {
-      const meta = saveEvidenceFile({ kmiSubmissionId: kmi.id, fileName: f.fileName, mimeType: f.mimeType, data: f.data });
-      saved.push(meta);
-      await KmiEvidence.create({ ...meta, kmiSubmissionId: kmi.id, uploadedById: userId }, { transaction });
+      let meta;
+      if (f.cloudinaryUpload && f.cloudinaryUpload.publicId && f.cloudinaryUpload.secureUrl) {
+        meta = cloudinaryStorage.verifyDirectUploadResult({
+          publicId: f.cloudinaryUpload.publicId,
+          version: f.cloudinaryUpload.version,
+          signature: f.cloudinaryUpload.signature,
+          secureUrl: f.cloudinaryUpload.secureUrl,
+          resourceType: f.cloudinaryUpload.resourceType,
+          deliveryType: f.cloudinaryUpload.deliveryType || 'authenticated',
+          bytes: f.cloudinaryUpload.sizeBytes ?? f.cloudinaryUpload.bytes,
+          fileName: f.fileName || f.cloudinaryUpload.fileName,
+          mimeType: f.mimeType || f.cloudinaryUpload.mimeType,
+          allowedGroups: KMI_EVIDENCE.accept,
+          hint: KMI_EVIDENCE.hint
+        });
+      } else {
+        const buffer = cloudinaryStorage.decodeAndValidateBase64({
+          fileName: f.fileName,
+          mimeType: f.mimeType,
+          data: f.data,
+          allowedGroups: KMI_EVIDENCE.accept,
+          hint: KMI_EVIDENCE.hint
+        });
+        meta = await cloudinaryStorage.uploadBufferSigned({
+          buffer,
+          subFolder,
+          fileName: f.fileName,
+          mimeType: f.mimeType,
+          isConfidential: true,
+          allowedGroups: KMI_EVIDENCE.accept,
+          hint: KMI_EVIDENCE.hint
+        });
+      }
+      uploaded.push(meta);
     }
+    return uploaded;
   } catch (err) {
-    saved.forEach((m) => removeStoredFile(m.storagePath)); // do not leave orphans if a later file is rejected
+    await Promise.allSettled(uploaded.map((m) => cloudinaryStorage.deleteAsset(m)));
     throw err;
   }
-  return saved;
+};
+
+const persistEvidenceRows = async (kmiId, user, uploaded, transaction) => {
+  const roleName = user.role?.name || 'Faculty';
+  for (const m of uploaded) {
+    await KmiEvidence.create(
+      {
+        kmiSubmissionId: kmiId,
+        category: 'KMI Evidence',
+        fileName: m.fileName,
+        mimeType: m.mimeType,
+        sizeBytes: m.sizeBytes,
+        secureUrl: m.secureUrl,
+        publicId: m.publicId,
+        resourceType: m.resourceType,
+        deliveryType: m.deliveryType,
+        isConfidential: true,
+        uploadedById: user.id,
+        uploaderRole: roleName,
+        uploadedAt: m.uploadedAt || new Date(),
+        storagePath: m.publicId
+      },
+      { transaction }
+    );
+  }
 };
 
 const tellSubIncharges = async (kmi, metric, user, title, message) => {
@@ -155,28 +220,37 @@ const create = async (user, body) => {
   const { title, value } = validateBody(metric, body, 0, files.length, files);
   const year = await activeYearName();
 
-  const kmi = await sequelize.transaction(async (transaction) => {
-    const created = await KmiSubmission.create({
-      academicYear: year,
-      departmentId: user.departmentId,
-      facultyInchargeId: user.id,
-      assignmentId: assignment.id,
-      metricId: metric.id,
-      subMetricNumber: metric.metricNumber,
-      submissionTitle: title,
-      quantitativeValue: value,
-      qualitativeNarrative: String(body.qualitativeNarrative).trim(),
-      evidenceSummary: String(body.evidenceSummary || '').trim(),
-      facultyRemarks: String(body.facultyRemarks || '').trim(),
-      status: KMI_STATUSES.RECEIVED,
-      submittedAt: new Date()
-    }, { transaction });
-    await saveFiles(created, user.id, files, transaction);
-    await history(created, user.id, 'Draft', KMI_STATUSES.RECEIVED, 'Faculty Submitted KMI Data',
-      created.facultyRemarks || 'Faculty submitted KMI data and evidence for Sub-Incharge verification.', transaction);
-    if (assignment.status === 'Assigned') { assignment.status = 'In Progress'; await assignment.save({ transaction }); }
-    return created;
-  });
+  // Upload to Cloudinary first (all validated), then write to DB; rollback Cloudinary assets on DB failure.
+  const uploaded = await uploadEvidenceFiles(`kmi/metric-${metric.id}`, files);
+
+  let kmi;
+  try {
+    kmi = await sequelize.transaction(async (transaction) => {
+      const created = await KmiSubmission.create({
+        academicYear: year,
+        departmentId: user.departmentId,
+        facultyInchargeId: user.id,
+        assignmentId: assignment.id,
+        metricId: metric.id,
+        subMetricNumber: metric.metricNumber,
+        submissionTitle: title,
+        quantitativeValue: value,
+        qualitativeNarrative: String(body.qualitativeNarrative).trim(),
+        evidenceSummary: String(body.evidenceSummary || '').trim(),
+        facultyRemarks: String(body.facultyRemarks || '').trim(),
+        status: KMI_STATUSES.RECEIVED,
+        submittedAt: new Date()
+      }, { transaction });
+      await persistEvidenceRows(created.id, user, uploaded, transaction);
+      await history(created, user.id, 'Draft', KMI_STATUSES.RECEIVED, 'Faculty Submitted KMI Data',
+        created.facultyRemarks || 'Faculty submitted KMI data and evidence for Sub-Incharge verification.', transaction);
+      if (assignment.status === 'Assigned') { assignment.status = 'In Progress'; await assignment.save({ transaction }); }
+      return created;
+    });
+  } catch (dbErr) {
+    await Promise.allSettled(uploaded.map((m) => cloudinaryStorage.deleteAsset(m)));
+    throw dbErr;
+  }
 
   await tellSubIncharges(kmi, metric, user, `New KMI data received: ${metric.metricNumber}`,
     `${user.fullName} submitted "${kmi.submissionTitle}" for verification.`);
@@ -194,46 +268,108 @@ const resubmit = async (user, id, body) => {
   const metric = await NaacMetric.findByPk(kmi.metricId, { include: [{ model: NaacKeyIndicator, as: 'keyIndicator' }] });
 
   const removeIds = new Set((Array.isArray(body.removeEvidenceIds) ? body.removeEvidenceIds : []).map(Number));
+  const toRemove = kmi.evidence.filter((x) => removeIds.has(x.id));
   const kept = kmi.evidence.filter((e) => !removeIds.has(e.id));
   const files = cleanFiles(body.files);
   const merged = { ...kmi.toJSON(), ...body };
   const { title, value } = validateBody(metric, merged, kept.length, files.length, files);
 
+  const uploaded = await uploadEvidenceFiles(`kmi/${kmi.id}`, files);
+
   const prev = kmi.status;
-  await sequelize.transaction(async (transaction) => {
-    for (const e of kmi.evidence.filter((x) => removeIds.has(x.id))) {
-      removeStoredFile(e.storagePath);
-      await e.destroy({ transaction });
-    }
-    await saveFiles(kmi, user.id, files, transaction);
-    kmi.submissionTitle = title;
-    kmi.quantitativeValue = value;
-    kmi.qualitativeNarrative = String(merged.qualitativeNarrative).trim();
-    kmi.evidenceSummary = String(merged.evidenceSummary || '').trim();
-    kmi.facultyRemarks = String(body.facultyRemarks ?? kmi.facultyRemarks ?? '').trim();
-    kmi.status = KMI_STATUSES.RECEIVED;
-    kmi.submittedAt = new Date();
-    await kmi.save({ transaction });
-    await history(kmi, user.id, prev, KMI_STATUSES.RECEIVED, 'Faculty Resubmitted Corrected KMI',
-      kmi.facultyRemarks || 'Faculty updated the KMI data and resubmitted it for verification.', transaction);
-  });
+  try {
+    await sequelize.transaction(async (transaction) => {
+      for (const e of toRemove) {
+        await e.destroy({ transaction });
+      }
+      await persistEvidenceRows(kmi.id, user, uploaded, transaction);
+      kmi.submissionTitle = title;
+      kmi.quantitativeValue = value;
+      kmi.qualitativeNarrative = String(merged.qualitativeNarrative).trim();
+      kmi.evidenceSummary = String(merged.evidenceSummary || '').trim();
+      kmi.facultyRemarks = String(body.facultyRemarks ?? kmi.facultyRemarks ?? '').trim();
+      kmi.status = KMI_STATUSES.RECEIVED;
+      kmi.submittedAt = new Date();
+      await kmi.save({ transaction });
+      await history(kmi, user.id, prev, KMI_STATUSES.RECEIVED, 'Faculty Resubmitted Corrected KMI',
+        kmi.facultyRemarks || 'Faculty updated the KMI data and resubmitted it for verification.', transaction);
+    });
+  } catch (dbErr) {
+    await Promise.allSettled(uploaded.map((m) => cloudinaryStorage.deleteAsset(m)));
+    throw dbErr;
+  }
+
+  // Delete removed old evidence files from Cloudinary after transaction commit.
+  await Promise.allSettled(
+    toRemove.map((e) =>
+      e.publicId
+        ? cloudinaryStorage.deleteAsset({
+            publicId: e.publicId,
+            resourceType: e.resourceType,
+            deliveryType: e.deliveryType
+          })
+        : e.storagePath
+          ? removeStoredFile(e.storagePath)
+          : null
+    )
+  );
 
   await tellSubIncharges(kmi, metric, user, `Corrected KMI resubmitted: ${kmi.subMetricNumber}`,
     `${user.fullName} resubmitted "${kmi.submissionTitle}" for re-verification.`);
   return getOne(user, kmi.id);
 };
 
-/** Role-checked access to one evidence file. Returns { evidence, fullPath }. */
-const evidenceForDownload = async (user, evidenceId) => {
+const assertEvidenceAccess = async (user, evidenceId) => {
   const ev = await KmiEvidence.findByPk(evidenceId, { include: [{ model: KmiSubmission, as: 'kmiSubmission' }] });
   if (!ev) throw httpError('Evidence file not found.', 404);
   const role = user.role?.name;
   const isOwner = ev.kmiSubmission.facultyInchargeId === user.id;
-  const isIqac = role === ROLE_NAMES.IQAC_SUB || role === ROLE_NAMES.IQAC_COORDINATOR;
-  if (!isOwner && !isIqac) throw httpError('You do not have access to this file.', 403);
-  const fullPath = resolveStoredPath(ev.storagePath);
-  if (!fullPath || !fs.existsSync(fullPath)) throw httpError('The stored file is missing.', 404);
-  return { evidence: ev, fullPath };
+  const isPermitted = role === ROLE_NAMES.IQAC_SUB || role === ROLE_NAMES.IQAC_COORDINATOR || role === ROLE_NAMES.ADMIN;
+  if (!isOwner && !isPermitted) throw httpError('You do not have access to this file.', 403);
+  return ev;
 };
 
-module.exports = { FULL_INCLUDE, getMeta, listMine, getOne, create, resubmit, evidenceForDownload, findAssignment };
+/** Role-checked access to one evidence file. Returns { evidence, buffer }. */
+const evidenceForDownload = async (user, evidenceId) => {
+  const ev = await assertEvidenceAccess(user, evidenceId);
+  const buffer = await cloudinaryStorage.readAssetBuffer({
+    secureUrl: ev.secureUrl,
+    publicId: ev.publicId,
+    resourceType: ev.resourceType,
+    deliveryType: ev.deliveryType,
+    storagePath: ev.storagePath,
+    fileName: ev.fileName
+  });
+  return { evidence: ev, buffer };
+};
+
+const evidenceAccessUrl = async (user, evidenceId, inline = false) => {
+  const ev = await assertEvidenceAccess(user, evidenceId);
+  const url = cloudinaryStorage.getDeliveryUrl({
+    secureUrl: ev.secureUrl,
+    publicId: ev.publicId,
+    resourceType: ev.resourceType,
+    deliveryType: ev.deliveryType,
+    fileName: ev.fileName,
+    inline
+  });
+  return {
+    fileName: ev.fileName,
+    mimeType: ev.mimeType,
+    isConfidential: ev.isConfidential,
+    deliveryType: ev.deliveryType,
+    url
+  };
+};
+
+module.exports = {
+  FULL_INCLUDE,
+  getMeta,
+  listMine,
+  getOne,
+  create,
+  resubmit,
+  evidenceForDownload,
+  evidenceAccessUrl,
+  findAssignment
+};

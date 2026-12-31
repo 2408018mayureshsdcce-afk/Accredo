@@ -8,13 +8,13 @@ const EmptyState = ({
   action
 }) => {
   return (
-    <div className="text-center py-12 px-4">
-      <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-slate-100 text-slate-400 mb-3">
-        <Icon className="w-6 h-6" />
+    <div className="text-center py-12 px-6">
+      <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-brand-cyanLight border border-brand-border text-brand-cyan mb-3.5">
+        <Icon className="w-6 h-6" aria-hidden="true" />
       </div>
-      <h3 className="text-sm font-medium text-slate-700">{title}</h3>
-      <p className="mt-1 text-xs text-brand-muted max-w-sm mx-auto">{description}</p>
-      {action && <div className="mt-4">{action}</div>}
+      <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+      <p className="mt-1.5 text-xs text-brand-muted max-w-md mx-auto leading-relaxed">{description}</p>
+      {action && <div className="mt-5">{action}</div>}
     </div>
   );
 };

@@ -6,5 +6,6 @@ const authMiddleware = require('../middleware/authMiddleware');
 router.post('/login', authController.login);
 router.get('/me', authMiddleware, authController.getMe);
 router.post('/change-password', authMiddleware, authController.changePassword);
+router.post('/dismiss-password-prompt', authMiddleware, authController.dismissPasswordPrompt);
 
 module.exports = router;

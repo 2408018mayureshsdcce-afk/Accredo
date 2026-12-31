@@ -1,11 +1,13 @@
-// PASSWORD SCREEN
-// To remove it: delete this one file on GitHub. Vercel redeploys and the site opens normally.
+// Optional site-wide password gate for Vercel preview deployments.
+// Configure SITE_GATE_PASSWORD in Vercel Environment Variables to enable.
+// Leave SITE_GATE_PASSWORD unset to open the site normally.
 
-const PASSWORD = 'weksdn,asdjl;';
+const PASSWORD = process.env.SITE_GATE_PASSWORD || '';
 const COOKIE = 'site_gate';
 const DAYS = 7; // how long a browser stays unlocked
 
 export default async function middleware(request) {
+  if (!PASSWORD) return; // Gate disabled unless SITE_GATE_PASSWORD is configured
   const token = await sha256('gate:' + PASSWORD);
 
   const cookies = (request.headers.get('cookie') || '').split(/;\s*/);

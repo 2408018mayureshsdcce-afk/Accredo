@@ -218,7 +218,11 @@ const MetricReportReview = () => {
                 </div>
                 <div>
                   <span className="text-[10px] text-brand-muted uppercase tracking-wider block font-bold">Submitted Date</span>
-                  <span className="font-semibold text-slate-800 block">{selectedReport.submittedToCoordinatorAt || 'Recent'}</span>
+                  <span className="font-semibold text-slate-800 block">
+                    {selectedReport.submittedToCoordinatorAt
+                      ? new Date(selectedReport.submittedToCoordinatorAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+                      : 'Recent'}
+                  </span>
                 </div>
               </div>
 
@@ -511,6 +515,7 @@ const MetricReportReview = () => {
             >
               <option value="">All Statuses</option>
               <option value="Submitted to Coordinator">Submitted to Coordinator (Awaiting Review)</option>
+              <option value="Under Evaluation">Under Evaluation</option>
               <option value="Finalized">Finalized in Repository</option>
               <option value="Returned">Returned to Sub-Incharge</option>
             </select>

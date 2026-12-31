@@ -64,7 +64,14 @@ const ResponsibilityAssignment = sequelize.define('ResponsibilityAssignment', {
   }
 }, {
   timestamps: true,
-  tableName: 'responsibility_assignments'
+  tableName: 'responsibility_assignments',
+  indexes: [
+    { fields: ['facultyId'] },
+    { fields: ['academicYearId'] },
+    { fields: ['departmentId'] },
+    { fields: ['criterionId'] },
+    { fields: ['status'] }
+  ]
 });
 
 module.exports = ResponsibilityAssignment;
