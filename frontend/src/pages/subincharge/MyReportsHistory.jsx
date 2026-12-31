@@ -60,6 +60,7 @@ const MyReportsHistory = () => {
     { label: 'All Reports', value: '' },
     { label: 'Compiled Drafts', value: 'Compiled' },
     { label: 'Submitted to Coordinator', value: 'Submitted to Coordinator' },
+    { label: 'Under Evaluation', value: 'Under Evaluation' },
     { label: 'Returned', value: 'Returned' },
     { label: 'Finalized Dossiers', value: 'Finalized' }
   ];

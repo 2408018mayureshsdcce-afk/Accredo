@@ -36,9 +36,16 @@ const ActivityTable = ({ rows, getLink, actions, showFaculty = false, showWaitin
                 {a.activityCode} · {a.activityType || 'Type not set'}
               </p>
               {showReturnNote && a.returnedFromStage && (
-                <span className="inline-block mt-1.5 text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5">
-                  Returned from {STAGE_LABEL[a.returnedFromStage] || 'a later stage'}
-                </span>
+                <div className="mt-1.5 space-y-0.5">
+                  <span className="inline-block text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded px-1.5 py-0.5">
+                    Returned from {STAGE_LABEL[a.returnedFromStage] || 'a later stage'}
+                  </span>
+                  {a.returnRemarks && (
+                    <p className="text-[11px] text-rose-800 line-clamp-2" title={a.returnRemarks}>
+                      {a.returnRemarks}
+                    </p>
+                  )}
+                </div>
               )}
             </td>
             {showFaculty && <td className="px-3 py-3.5 text-xs font-medium text-slate-700 whitespace-nowrap">{a.faculty?.fullName}</td>}

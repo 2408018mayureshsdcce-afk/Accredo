@@ -270,7 +270,7 @@ const MetricReportBuilder = () => {
     checklist.institutionalSynthesisComplete &&
     observations.trim().length > 10;
 
-  const isSubmitted = currentReport?.status === 'Submitted to Coordinator' || currentReport?.status === 'Finalized';
+  const isSubmitted = ['Submitted to Coordinator', 'Under Evaluation', 'Finalized'].includes(currentReport?.status);
 
   return (
     <div className="space-y-6">
