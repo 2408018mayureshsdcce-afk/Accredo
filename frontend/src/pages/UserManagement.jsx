@@ -901,7 +901,7 @@ const UserManagement = () => {
             <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800">
               <p className="font-semibold">{resetSuccessData.message}</p>
               <p className="mt-1 text-emerald-600">
-                The user will be required to change this temporary password upon their next login.
+                The user will be asked if they want to change this temporary password upon their next login.
               </p>
             </div>
 

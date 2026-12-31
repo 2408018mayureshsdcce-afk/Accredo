@@ -179,10 +179,30 @@ const changePassword = async (req, res, next) => {
   }
 };
 
+const dismissPasswordPrompt = async (req, res, next) => {
+  try {
+    const user = await User.findByPk(req.user.id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+    if (user.mustChangePassword) {
+      user.mustChangePassword = false;
+      await user.save();
+    }
+    return res.json({
+      success: true,
+      message: 'Keeping current password.'
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   login,
   getMe,
   changePassword,
+  dismissPasswordPrompt,
   getJwtSecret,
   formatUserPayload
 };

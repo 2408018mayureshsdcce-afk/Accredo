@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { Outlet, Navigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
@@ -7,12 +7,14 @@ import { useAuth } from '../../context/AuthContext';
 import { ShieldAlert, CheckCircle2, AlertCircle } from 'lucide-react';
 
 const AdminLayout = () => {
-  const { isAuthenticated, isLoading, user, changePassword } = useAuth();
+  const { isAuthenticated, isLoading, user, changePassword, dismissPasswordPrompt } = useAuth();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Password Modal
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [promptDismissedLocally, setPromptDismissedLocally] = useState(false);
+  const [isDismissingPrompt, setIsDismissingPrompt] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -23,6 +25,10 @@ const AdminLayout = () => {
   const curPwdId = useId();
   const newPwdId = useId();
   const confPwdId = useId();
+
+  useEffect(() => {
+    setPromptDismissedLocally(false);
+  }, [user?.id]);
 
   if (isLoading) {
     return (
@@ -72,7 +78,15 @@ const AdminLayout = () => {
     }
   };
 
-  const showForcedPasswordChange = user?.mustChangePassword;
+  const handleKeepCurrentPassword = async () => {
+    setIsDismissingPrompt(true);
+    await dismissPasswordPrompt();
+    setPromptDismissedLocally(true);
+    setIsPasswordModalOpen(false);
+    setIsDismissingPrompt(false);
+  };
+
+  const showOptionalPasswordPrompt = Boolean(user?.mustChangePassword) && !promptDismissedLocally && !isPasswordModalOpen;
 
   return (
     <div className="min-h-screen bg-brand-bg flex">
@@ -108,27 +122,41 @@ const AdminLayout = () => {
           }}
         />
 
-        {/* Temporary Password Warning Banner */}
-        {showForcedPasswordChange && (
-          <div className="mx-4 sm:mx-6 mt-5 p-4 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="alert">
+        {/* Optional Temporary Password Reminder Banner */}
+        {Boolean(user?.mustChangePassword) && !promptDismissedLocally && (
+          <div className="mx-4 sm:mx-6 mt-5 p-4 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3" role="status">
             <div className="flex items-start sm:items-center gap-3">
               <ShieldAlert className="w-5 h-5 text-amber-700 flex-shrink-0 mt-0.5 sm:mt-0" aria-hidden="true" />
               <div>
                 <p className="text-xs font-semibold text-amber-950">
-                  Temporary Credentials in Use
+                  Initial Password in Use (Optional Update)
                 </p>
                 <p className="text-xs text-amber-800">
-                  Your account is using a temporary password. Please set a secure personal password.
+                  Would you like to change your initial password, or keep using your current one?
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setIsPasswordModalOpen(true)}
-              className="px-3.5 py-2 bg-amber-700 text-white rounded-lg text-xs font-semibold hover:bg-amber-800 transition-colors self-start sm:self-auto"
-            >
-              Update Password Now
-            </button>
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <button
+                type="button"
+                disabled={isDismissingPrompt}
+                onClick={handleKeepCurrentPassword}
+                className="px-3 py-2 bg-white text-amber-900 border border-amber-300 rounded-lg text-xs font-semibold hover:bg-amber-100 transition-colors disabled:opacity-60"
+              >
+                Keep Current
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPasswordError('');
+                  setPasswordSuccess('');
+                  setIsPasswordModalOpen(true);
+                }}
+                className="px-3.5 py-2 bg-amber-700 text-white rounded-lg text-xs font-semibold hover:bg-amber-800 transition-colors"
+              >
+                Change Password
+              </button>
+            </div>
           </div>
         )}
 
@@ -140,14 +168,47 @@ const AdminLayout = () => {
         </main>
       </div>
 
+      {/* Optional First-Login Password Choice Modal */}
+      <Modal
+        isOpen={showOptionalPasswordPrompt}
+        onClose={handleKeepCurrentPassword}
+        title="Would you like to change your password?"
+        subtitle="Your account was set up with an initial password. Changing it is optional."
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-slate-600 leading-relaxed">
+            You can set a new personal password now, or choose <strong>No, Keep Current Password</strong> to go straight to your portal. You can always change your password later from the top-right account menu.
+          </p>
+
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-3 border-t border-brand-border">
+            <button
+              type="button"
+              disabled={isDismissingPrompt}
+              onClick={handleKeepCurrentPassword}
+              className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-brand-border rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-60"
+            >
+              {isDismissingPrompt ? 'Saving…' : 'No, Keep Current Password'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPasswordError('');
+                setPasswordSuccess('');
+                setIsPasswordModalOpen(true);
+              }}
+              className="px-4 py-2 text-xs font-semibold text-white bg-brand-cyan hover:bg-brand-cyanHover rounded-lg transition-colors"
+            >
+              Yes, Change Password
+            </button>
+          </div>
+        </div>
+      </Modal>
+
       {/* Password Change Modal */}
       <Modal
-        isOpen={isPasswordModalOpen || showForcedPasswordChange}
-        onClose={() => {
-          if (!showForcedPasswordChange) {
-            setIsPasswordModalOpen(false);
-          }
-        }}
+        isOpen={isPasswordModalOpen}
+        onClose={() => setIsPasswordModalOpen(false)}
         title="Update Account Password"
         subtitle="Ensure your account remains secured with institutional-grade credentials."
         maxWidth="max-w-md"
@@ -216,15 +277,13 @@ const AdminLayout = () => {
           </div>
 
           <div className="flex justify-end gap-3 pt-3 border-t border-brand-border">
-            {!showForcedPasswordChange && (
-              <button
-                type="button"
-                onClick={() => setIsPasswordModalOpen(false)}
-                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-brand-border rounded-lg hover:bg-slate-50 transition-colors"
-              >
-                Cancel
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setIsPasswordModalOpen(false)}
+              className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-brand-border rounded-lg hover:bg-slate-50 transition-colors"
+            >
+              Cancel
+            </button>
             <button
               type="submit"
               disabled={isUpdatingPassword}
